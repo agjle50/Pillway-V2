@@ -90,7 +90,8 @@ def generate(record):
         match = TIME_RE.fullmatch(f"{item.get('time', '')}".strip())
         if match and item.get("label_en") and not is_medication_task(item["label_en"]):
             when = (int(match.group(1)) % 12 + (12 if match.group(3).lower() == "p" else 0), int(match.group(2) or 0))
-            from_ai.append(_task(when, item["label_en"][:80], (item.get("label_fr") or item["label_en"])[:80],
+            from .text_style import humanize
+            from_ai.append(_task(when, humanize(item["label_en"][:80]), humanize((item.get("label_fr") or item["label_en"])[:80]),
                                  "suggested from the conversation"))
 
     if "bp_daily" in lines:

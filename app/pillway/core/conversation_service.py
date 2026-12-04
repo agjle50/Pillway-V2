@@ -30,6 +30,7 @@ from .content import advice
 from .conversation_flow import (ANSWER_HANDLERS, _generic_answer, empty_plan, go_back, plan_turn, question_fits,
                                 protein_targets, question_list, question_payload)
 from .output_guard import check_reply
+from .text_style import humanize
 from .patient_summary import detect_changes
 
 MEMORY_EVERY_N_TURNS = 3   # refresh Sarah's compact memory every 3rd patient message
@@ -141,8 +142,8 @@ class ConversationService:
         def save(record):
             for message in record["messages"]:
                 if message["id"] in done:
-                    message[f"text_{lang}"] = done[message["id"]]["text"]
-                    message[f"quick_{lang}"] = done[message["id"]]["quick"]
+                    message[f"text_{lang}"] = humanize(done[message["id"]]["text"])
+                    message[f"quick_{lang}"] = [humanize(q) for q in done[message["id"]]["quick"]]
         self.store.update(patient_id, save)
         debug_log.log("chat", f"translated {len(done)} of {len(todo)} messages to {lang}")
         return len(done)
@@ -582,13 +583,19 @@ class ConversationService:
     @staticmethod
     def _facts(record):
         """Numbers the app computed; the AI must use them exactly."""
-        facts = {}
+        facts = {"care_plan": "not written yet (it's drafted AFTER this check-in): never quote targets 'from your "
+                              "care plan'" if not record.get("care_plan") else "drafted: the pharmacist is checking it"}
+        no_weight = ("UNKNOWN: no weight on file. Never give a number of grams. Say 0.8 to 1.0 g per kg of body "
+                     "weight, or ask their weight if they're comfortable sharing it.")
         if not intake.is_done(record):     # demo/seed numbers are never presented as the patient's
+            facts["protein_target_grams_per_day"] = no_weight
             return facts
         weight = record["profile"].get("weight_kg")
         if weight:
             low, high = protein_targets(weight)
             facts["protein_target_grams_per_day"] = f"{low} to {high} (0.8 to 1.0 g per kg; only after protein_limit is answered 'no')"
+        else:
+            facts["protein_target_grams_per_day"] = no_weight
         if record["profile"].get("last_bp"):
             facts["last_blood_pressure"] = record["profile"]["last_bp"]
         return facts
@@ -978,6 +985,8 @@ class ConversationService:
             record["possible_issues"].append({"id": new_id("iss"), "time": now_iso(), "message_id": message_id, **item})
 
     def _add_sarah(self, record, text, quick=None, progress="", source="code", tier=None, channel="chat"):
+        text = humanize(text)              # no em dashes, ever (core/text_style.py)
+        quick = [humanize(q) for q in (quick or [])]
         record["messages"].append({"id": new_id("msg"), "role": "sarah", "text": text, "time": now_iso(),
                                    "channel": channel, "session_id": record["conversation"].get("session_id"),
                                    "quick": quick or [], "progress": progress, "source": source,
