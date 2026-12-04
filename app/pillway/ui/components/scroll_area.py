@@ -46,17 +46,26 @@ class ScrollAreaMixin:
         canvas._bar = bar
         canvas._box = (x1, y1, x2, y2)
 
+        step_px = max(1, int(self.S(20))) * 3        # one wheel click glides about 60 px
+
         def wheel(event):
             step = int(-event.delta / 120) or (-1 if event.delta > 0 else 1)
-            canvas.yview_scroll(step, "units")
+            self._wheel(canvas, step * step_px)
             return "break"
         canvas.bind("<MouseWheel>", wheel)
         bar.bind("<MouseWheel>", wheel)
-        canvas.bind("<Button-4>", lambda _e: canvas.yview_scroll(-1, "units"))
-        canvas.bind("<Button-5>", lambda _e: canvas.yview_scroll(1, "units"))
+        canvas.bind("<Button-4>", lambda _e: self._wheel(canvas, -step_px))
+        canvas.bind("<Button-5>", lambda _e: self._wheel(canvas, step_px))
         self.c.create_window(x1, y1, window=frame, anchor="nw", width=max(1, int(x2 - x1)), height=max(1, int(y2 - y1)))
         self.embedded_frames.append(frame)
         return canvas
+
+    def _wheel(self, canvas, pixels):
+        smooth_scroll = getattr(self, "smooth_scroll", None)
+        if smooth_scroll:
+            smooth_scroll(canvas, pixels)
+        else:
+            canvas.yview_scroll(1 if pixels > 0 else -1, "units")
 
     def finish_scroll(self, canvas, content_height, keep_bottom=False):
         x1, y1, x2, y2 = canvas._box
@@ -102,6 +111,9 @@ class ScrollAreaMixin:
         canvas.tag_bind(tag, "<Button-1>", lambda _e: self._invoke_clickable(func))
         canvas.tag_bind(tag, "<Enter>", lambda _e: canvas.configure(cursor="hand2"))
         canvas.tag_bind(tag, "<Leave>", lambda _e: canvas.configure(cursor=""))
+        lift = getattr(self, "hover_lift", None)
+        if lift:
+            lift(canvas, tag)
 
     def chip(self, canvas, x, y, label, fg=TEXT_DARK, bg="#eef1f6", size=10):
         """A small rounded label. Returns its right edge x."""

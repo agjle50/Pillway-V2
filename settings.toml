@@ -172,6 +172,14 @@ call_notice_seconds = 6
 animations = true
 # 1.0 = normal speed, 2.0 = twice as fast, 0.5 = half speed.
 animation_speed = 1.0
+# New chat messages slide up and fade in, and the chat glides down to them (instead of jumping).
+# While Sarah writes her reply, "Sarah is responding" shows with three hopping dots.
+chat_message_animation = true
+# Buttons rise a little under the mouse, smoothly. hover_lift_pixels = how far (0 to 8).
+hover_lift = true
+hover_lift_pixels = 2
+# The mouse wheel glides lists and the chat instead of jumping.
+smooth_scrolling = true
 
 
 # -----------------------------------------------------------------------------

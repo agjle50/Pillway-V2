@@ -54,7 +54,10 @@ class ChatMixin:
         area = self.make_scroll(x1 + self.S(8), date_y + self.S(16), x2 - self.S(8), input_y - quick_h - self.S(8), CHAT_BG)
         self.chat_message_canvas = area
         height = self._draw_messages(area, record, x2 - x1 - self.S(16))
-        self.finish_scroll(area, height, keep_bottom=True)
+        fresh = getattr(self, "_chat_fresh_height", 0)
+        self.finish_scroll(area, height, keep_bottom=not fresh)
+        if fresh:   # new message(s): the view glides down to them instead of jumping
+            self.after_idle(lambda: area.winfo_exists() and self.glide_to_bottom(area, fresh))
         if quick_layout:
             self._draw_quick_replies(quick_layout, input_y - quick_h)
         self._draw_input(x1, x2, input_y, input_h)
@@ -81,18 +84,61 @@ class ChatMixin:
         if not messages:
             self.tx(canvas, width / 2, self.S(48), self.t("chat.empty"), 17, TEXT_MUTED, anchor="n")
         previous = None
+        # Messages that weren't on screen last time slide up and fade in (not the whole history when
+        # the chat opens: those are already "seen").
+        seen = getattr(self, "_chat_seen", None)
+        if seen is None or seen[0] != self.patient_id:
+            seen = self._chat_seen = (self.patient_id, {m["id"] for m in messages})
+        animate = get_settings().ui.animations and getattr(get_settings().ui, "chat_message_animation", True)
+        fresh_from = None
         for message in messages:
             same_sender = previous is not None and previous["role"] == message["role"]
+            new = message["id"] not in seen[1]
+            last_item = max(canvas.find_all() or (0,))
+            top = y
             y = self._draw_bubble(canvas, message, y, width, bubble_w, size, show_avatar=not same_sender)
+            if new:
+                seen[1].add(message["id"])
+                fresh_from = top if fresh_from is None else fresh_from
+                if animate:
+                    items = [item for item in canvas.find_all() if item > last_item]
+                    self.rise_in(canvas, items, fade_from=NAVY if message["role"] == "patient" else WHITE)
             y += self.S(10 if same_sender else 20)
             previous = message
+        typing_top = y
         if self.patient_id in self.service.busy:
-            self._draw_avatar(canvas, self.S(30), y + self.S(24))
-            self.rr(canvas, self.S(58), y, self.S(58) + self.S(250), y + self.S(48), self.S(24),
-                    fill=WHITE, outline=BORDER)
-            self.tx(canvas, self.S(80), y + self.S(24), self.t("chat.typing"), 15, TEXT_MUTED, anchor="w")
-            y += self.S(64)
+            y = self._draw_typing(canvas, y)
+            if not getattr(self, "_typing_was_shown", False):
+                fresh_from = typing_top if fresh_from is None else fresh_from
+            self._typing_was_shown = True
+        else:
+            self._typing_was_shown = False
+            self.stop_typing_dots()
+        self._chat_fresh_height = (y - fresh_from) if fresh_from is not None else 0
         return y + self.S(10)
+
+    def _draw_typing(self, canvas, y):
+        """'Sarah is responding' with three dots that hop one after another (like texting)."""
+        name = get_settings().branding.assistant_name
+        last_item = max(canvas.find_all() or (0,))
+        self._draw_avatar(canvas, self.S(30), y + self.S(24))
+        label = self.tx(canvas, self.S(80), y + self.S(24), self.t("chat.typing").replace("{assistant}", name),
+                        15, TEXT_MUTED, anchor="w")
+        right = canvas.bbox(label)[2] if canvas.bbox(label) else self.S(240)
+        r, gap = self.S(4.5), self.S(14)
+        dots = []
+        for index in range(3):
+            cx, cy = right + self.S(16) + index * gap, y + self.S(26)
+            dots.append((canvas.create_oval(cx - r, cy - r, cx + r, cy + r, fill=TEXT_SUBTLE, outline=""), cx, cy, r))
+        box = self.rr(canvas, self.S(58), y, right + self.S(16) + 2 * gap + self.S(22), y + self.S(48), self.S(24),
+                      fill=WHITE, outline=BORDER)
+        canvas.tag_lower(box)
+        if not getattr(self, "_typing_was_shown", False):      # the bubble pops in once, then just hops
+            dot_items = {dot[0] for dot in dots}       # the dots are placed by their own animation
+            self.rise_in(canvas, [item for item in canvas.find_all() if item > last_item and item not in dot_items],
+                         distance=10, seconds=0.24, fade_from=WHITE)
+        self.start_typing_dots(canvas, dots, TEXT_SUBTLE, RED)
+        return y + self.S(64)
 
     def _draw_avatar(self, canvas, cx, cy):
         r = self.S(18)
@@ -225,7 +271,7 @@ class ChatMixin:
         self.clickable("chat_send", self.send_chat_message)
         status = (
             getattr(self, "voice_typing_status", "")
-            or (self.t("chat.typing") if busy else self.t("chat.saved") if self.record["messages"] else "")
+            or ("" if busy else self.t("chat.saved") if self.record["messages"] else "")
         )
         self.text(left + self.S(24), input_y + input_h + self.S(13), status, 13, TEXT_MUTED,
                   tag="chat_voice_status")

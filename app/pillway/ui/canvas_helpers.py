@@ -91,6 +91,9 @@ class CanvasHelpersMixin:
         self.c.tag_bind(tag, "<Button-1>", lambda _event: self._invoke_clickable(func))
         self.c.tag_bind(tag, "<Enter>", lambda e: self.c.configure(cursor="hand2"))
         self.c.tag_bind(tag, "<Leave>", lambda e: self.c.configure(cursor=""))
+        lift = getattr(self, "hover_lift", None)
+        if lift:
+            lift(self.c, tag)
 
     def _invoke_clickable(self, func):
         # No click sound: Tk's bell() is the Windows error "ding".
