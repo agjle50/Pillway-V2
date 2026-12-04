@@ -241,7 +241,8 @@ class CallMixin:
             if message.get("tier"):
                 prefix = "⚑ " + prefix
             # show the AI's corrected reading of what speech recognition heard, when there is one
-            text = " ".join((message.get("heard_as") or message["text"]).split())
+            from .chat import shown_text
+            text = " ".join((message.get("heard_as") or shown_text(message, self.lang)).split())
             room = max(60, int((bottom - y) / self.S(26)) * 62)
             if len(text) > room:
                 text = text[:room].rsplit(" ", 1)[0] + "…"

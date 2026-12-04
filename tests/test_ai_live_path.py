@@ -82,7 +82,9 @@ class LiveAIPathTests(unittest.TestCase):
             record = service.handle_message("maria", text)
         self.assertEqual(record["messages"][-1]["source"], "offline")
         record = service.handle_message("maria", "my foot doesn't hurt")
-        self.assertTrue(record["flags"])  # negated danger word + AI down = amber check, never silent
+        # negated danger word + AI down: never silent. Sarah asks how it is before anything is flagged.
+        self.assertTrue(record["conversation"].get("symptom_check"))
+        self.assertIn("1 to 10", record["messages"][-1]["text"])
 
     def test_unsafe_ai_reply_is_replaced(self):
         bad = json.dumps({"advice": "You should stop taking your metformin until the dizziness passes.",

@@ -459,3 +459,57 @@ class VoiceLockTests(unittest.TestCase):
         from pillway.voice import tts
         with patch("pillway.voice.tts.usable_voices", return_value=["deepseek", "microsoft"]):
             self.assertEqual(tts.choose_voice("en", check=lambda name: name == "microsoft"), "microsoft")
+
+
+class JudgeFeedbackTests(unittest.TestCase):
+    """Fixes from the judges' and team's feedback (V2)."""
+
+    def setUp(self):
+        use_temp_settings()
+        self.service = ConversationService()
+        self.service.submit_intake("maria", GOOD_FORM)
+        self.service.accept_consent("maria")
+        self.service.start_check_in("maria")
+
+    def test_my_head_hurts_is_not_flagged_at_once_sarah_asks_first(self):
+        record = self.service.handle_message("maria", "my head hurts")
+        self.assertEqual([f for f in record["flags"] if f["status"] == "open"], [])
+        self.assertTrue(record["conversation"].get("symptom_check"))
+        self.assertIn("1 to 10", record["messages"][-1]["text"])
+
+    def test_a_serious_answer_to_the_follow_up_is_flagged(self):
+        self.service.handle_message("maria", "my head hurts")
+        record = self.service.handle_message("maria", "it's 8/10 and getting worse since yesterday")
+        self.assertTrue([f for f in record["flags"] if f["status"] == "open"])
+
+    def test_a_mild_answer_is_only_noted(self):
+        self.service.handle_message("maria", "my head hurts")
+        record = self.service.handle_message("maria", "about a 3, it's a bit better now")
+        self.assertEqual([f for f in record["flags"] if f["status"] == "open"], [])
+        self.assertTrue(any("headache" in u["text"].lower() or "symptom" in u["text"].lower()
+                            for u in record["summary_updates"]))
+
+    def test_saying_it_is_urgent_flags_at_once(self):
+        record = self.service.handle_message("maria", "my head hurts really bad, it's the worst ever")
+        self.assertTrue([f for f in record["flags"] if f["status"] == "open"])
+
+    def test_an_emergency_gets_911_not_a_pharmacist_flag(self):
+        record = self.service.handle_message("maria", "I have chest pain")
+        self.assertIn("911", record["messages"][-1]["text"])
+        self.assertEqual(record["flags"], [])
+        self.assertTrue(record["emergency_log"])
+
+    def test_a_foot_sore_still_reaches_the_pharmacist_at_once(self):
+        record = self.service.handle_message("maria", "I have a sore on my foot that won't heal")
+        self.assertTrue([f for f in record["flags"] if f["tier"] == 1])     # Pillway's brief
+
+    def test_answering_no_to_everything_gets_no_care_plan(self):
+        def all_no(record):
+            record["conversation"]["stage"] = "wrap_up"
+            for qid in ("diet", "feet", "blood_sugar", "activity", "barriers", "concerns", "goal"):
+                record["conversation"]["answers"][qid] = {"value": "no", "text": "no", "time": "now"}
+        self.service.store.update("maria", all_no)
+        record = self.service.make_care_plan("maria")
+        self.assertIsNone(record["care_plan"])
+        self.assertIn("pharmacist to give you a call", record["messages"][-1]["text"])
+        self.assertTrue(any("almost everything" in r["reason"] for r in record["pharmacist_requests"]))

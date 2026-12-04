@@ -18,6 +18,19 @@ FLAG_LABELS = {1: (RED_SOFT, RED_TEXT, "flag", "chat.shared_urgent"), 2: (AMBER_
 SOFT_BUTTON = "#e9ecf5"     # mic button and similar quiet controls
 
 
+def shown_text(message, lang):
+    """A message in the patient's current language (its translation when there is one)."""
+    if message.get("role") == "sarah" and message.get("lang", "en") != lang and message.get(f"text_{lang}"):
+        return message[f"text_{lang}"]
+    return message["text"]
+
+
+def shown_quick(message, lang):
+    if message.get("lang", "en") != lang and message.get(f"quick_{lang}"):
+        return message[f"quick_{lang}"]
+    return message.get("quick", [])
+
+
 class ChatMixin:
     def draw_chat_page(self, x1, y1, x2, y2):
         record = self.record
@@ -94,7 +107,7 @@ class ChatMixin:
         """Patient messages: solid navy on the right. Sarah's: white cards on the left with her initial."""
         mine = message["role"] == "patient"
         pad = self.S(18)
-        text = message["text"].strip()
+        text = shown_text(message, getattr(self, "lang", "en")).strip()
         # Fit the bubble to its words (short replies get short bubbles), within the max width.
         probe = canvas.create_text(0, -2000, text=text, font=self.font(size), width=bubble_w - 2 * pad, anchor="nw")
         box = canvas.bbox(probe)
@@ -159,7 +172,7 @@ class ChatMixin:
         if not get_settings().patient.quick_replies or self.patient_id in self.service.busy:
             return []
         last = record["messages"][-1] if record["messages"] else None
-        return (last or {}).get("quick", []) if last and last["role"] == "sarah" else []
+        return shown_quick(last, getattr(self, "lang", "en")) if last and last["role"] == "sarah" else []
 
     def _layout_quick_replies(self, options, x1, x2):
         """Place the reply chips in rows (wrapping instead of dropping the ones that don't fit)."""
