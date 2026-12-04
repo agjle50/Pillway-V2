@@ -91,7 +91,7 @@ def check_voice():
     print("\n4. Offline speech model (Vosk)")
     try:
         import vosk  # noqa: F401
-        model = data_folder() / "models" / speech_input.MODEL_NAME
+        model = data_folder() / "models" / speech_input.vosk_model_name()
         if model.exists():
             _ok(f"installed at {model}")
         else:

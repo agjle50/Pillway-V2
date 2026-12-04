@@ -126,7 +126,7 @@ def synthesize(text, lang):
     async def run():
         await edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, proxy=proxy).save(str(partial))
     try:
-        asyncio.run(asyncio.wait_for(run(), timeout=12))
+        asyncio.run(asyncio.wait_for(run(), timeout=getattr(settings, "natural_voice_timeout_seconds", 12)))
         if not partial.exists() or partial.stat().st_size == 0:
             raise RuntimeError("The natural voice returned no audio.")
         partial.replace(path)
@@ -151,7 +151,7 @@ def synthesize_fast(text, lang):
     pool = ThreadPoolExecutor(max_workers=2)
     try:
         tries = [pool.submit(synthesize, text, lang)]
-        done, _ = wait(tries, timeout=HEDGE_AFTER)
+        done, _ = wait(tries, timeout=getattr(get_settings().call, "natural_voice_retry_after_seconds", HEDGE_AFTER))
         if not done:
             tries.append(pool.submit(synthesize, text, lang))
         errors = []

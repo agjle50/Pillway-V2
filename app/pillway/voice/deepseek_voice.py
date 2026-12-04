@@ -77,10 +77,12 @@ class VoiceStream:
         settings = get_settings()
         body = json.dumps({"text": self.text, "voice_id": settings.call.deepseek_voice or "stella",
                            "format": "pcm", "filter_markdown": True}).encode("utf-8")
-        request = urllib.request.Request(TTS_URL, data=body, method="POST", headers={
+        url = getattr(settings.call, "deepseek_voice_url", "") or TTS_URL
+        request = urllib.request.Request(url, data=body, method="POST", headers={
             "Content-Type": "application/json", "Authorization": f"Bearer {settings.api_key}"})
         try:
-            with urllib.request.urlopen(request, timeout=15, context=_ssl_context()) as response:
+            with urllib.request.urlopen(request, timeout=getattr(settings.call, "deepseek_voice_timeout_seconds", 15),
+                                        context=_ssl_context()) as response:
                 while True:
                     piece = response.read1(9600) if hasattr(response, "read1") else response.read(9600)
                     if not piece:
@@ -172,8 +174,11 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
         return
     streams = [_get(chunk) for chunk in chunks]          # all pieces start fetching at once
     first = streams[0]
-    if not first.wait_for(START_BUFFER, timeout=8) or (first.error and not first.audio):
-        raise RuntimeError(f"DeepSeek voice unavailable: {first.error or 'no audio in 8 s'}")
+    call = get_settings().call
+    start_buffer = int(BYTES_PER_SECOND * getattr(call, "deepseek_voice_start_buffer_seconds", 0.25)) // 2 * 2
+    wait = getattr(call, "deepseek_voice_first_audio_seconds", 8)
+    if not first.wait_for(start_buffer, timeout=wait) or (first.error and not first.audio):
+        raise RuntimeError(f"DeepSeek voice unavailable: {first.error or f'no audio in {wait} s'}")
     _log("DeepSeek voice starts", after_request=f"{time.monotonic() - first.started:.2f}s",
          first_audio=f"{first.first_audio_after or 0:.2f}s")
     played_any = False

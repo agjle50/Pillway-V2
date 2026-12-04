@@ -21,6 +21,7 @@ from .parsers import InvalidAIOutput, parse
 
 OK, UNAVAILABLE = "ok", "unavailable"
 FAST_JOBS = ("flag", "memory", "call")   # think as little as possible (calls need speed)
+# Defaults only: settings.toml [ai] call_timeout_seconds, care_plan_timeout_seconds, thinking_extra_tokens
 CALL_TIMEOUT_SECONDS = 10   # a voice call can't wait long: fall back to the guide lines quickly
 CARE_PLAN_TIMEOUT_SECONDS = 60   # the care plan is written once, after the chat: it may take longer
 THINKING_TOKENS = 6000      # when a model "thinks", its thinking counts toward max_tokens: leave room
@@ -112,9 +113,12 @@ class AIClient:
             # "minimal" thinking is only offered on Flash-Lite; everything else uses the configured level.
             thinking = "minimal" if job in FAST_JOBS and "lite" in model else (
                 "low" if ai.thinking_level == "off" else ai.thinking_level)
-        timeout = (min(ai.timeout_seconds, CALL_TIMEOUT_SECONDS) if job == "call" else
-                   max(ai.timeout_seconds, CARE_PLAN_TIMEOUT_SECONDS) if job == "care_plan" else None)
-        max_tokens = ai.max_tokens + (THINKING_TOKENS if thinking not in ("off", "minimal") else 0)
+        call_limit = getattr(ai, "call_timeout_seconds", CALL_TIMEOUT_SECONDS)
+        plan_limit = getattr(ai, "care_plan_timeout_seconds", CARE_PLAN_TIMEOUT_SECONDS)
+        timeout = (min(ai.timeout_seconds, call_limit) if job == "call" else
+                   max(ai.timeout_seconds, plan_limit) if job == "care_plan" else None)
+        extra = getattr(ai, "thinking_extra_tokens", THINKING_TOKENS)
+        max_tokens = ai.max_tokens + (extra if thinking not in ("off", "minimal") else 0)
         # temperature: how varied the wording is. The safety check uses its own, lower value so it
         # judges the same message the same way every time.
         temperature = ai.safety_temperature if job == "flag" else ai.temperature
@@ -155,7 +159,7 @@ class AIClient:
                 self._report(job, started, f"{type(error).__name__}: {text[:160]}")
                 if attempt >= self.settings.ai.retries or job == "call":
                     break
-                time.sleep(0.6)
+                time.sleep(getattr(self.settings.ai, "retry_pause_seconds", 0.6))
         return None, UNAVAILABLE
 
     def _report(self, job, started, reason):
