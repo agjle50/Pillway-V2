@@ -168,6 +168,7 @@ SCHEMA = {
         "reminders_opt_in_default": (False, bool, None),
         "check_in_messages_file": ("data/check_in_messages.json", str, None),
         "resume_unfinished_check_in": (True, bool, None),
+        "welcome_back_message": (True, bool, None),
     },
     "branding": {
         "app_name": ("Pillway", str, None),

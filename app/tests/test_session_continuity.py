@@ -57,7 +57,7 @@ class SessionContinuityTests(unittest.TestCase):
 
         self.assertIn("quick recap", greeting)
         self.assertIn("something new", greeting)
-        self.assertIn("don't need to remember", greeting)
+        self.assertLessEqual(len(greeting.split()), 14)          # one short line
         self.assertEqual(record["conversation"]["stage"], "done")
 
     def test_recap_request_uses_previous_topic(self):
@@ -133,3 +133,21 @@ class ResumeCheckInTests(unittest.TestCase):
         self.assertIn(second.get("en"), said[-1]["text"])                  # carries on where it stopped
         self.assertEqual(record["conversation"]["last_asking"], second["id"])
         self.assertNotIn("quick recap", said[-1]["text"])
+
+    def test_reopening_the_chat_does_not_pile_up_welcome_backs(self):
+        svc, store = self.service, self.store
+        first = svc.start_session("maria", "CHAT")
+        store.update("maria", lambda r: r["messages"].append(
+            {"id": "p1", "role": "patient", "text": "my foot hurts a bit", "time": now_iso(),
+             "session_id": first, "channel": "chat"}))
+        svc.end_session("maria", first)
+        for _ in range(3):                         # open and close the chat three times, saying nothing
+            session = svc.start_session("maria", "CHAT")
+            svc.end_session("maria", session)
+        welcomes = [m for m in store.load("maria")["messages"] if m.get("kind") == "welcome_back"]
+        self.assertEqual(len(welcomes), 1)
+        store.update("maria", lambda r: r["messages"].append(
+            {"id": "p2", "role": "patient", "text": "ok", "time": now_iso(), "session_id": session, "channel": "chat"}))
+        svc.start_session("maria", "CHAT")         # they talked since: a new welcome is fine
+        welcomes = [m for m in store.load("maria")["messages"] if m.get("kind") == "welcome_back"]
+        self.assertEqual(len(welcomes), 2)
