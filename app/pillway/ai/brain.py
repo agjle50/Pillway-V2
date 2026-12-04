@@ -73,7 +73,7 @@ def system_prompt(lang="en"):
 
 TONES = {
     "casual": ("Tone: very casual and human, like a friendly nurse who knows them. Contractions, short "
-               "sentences, little reactions (\"Oh nice.\", \"Mm, yeah.\", \"Ah, okay.\"), the odd sentence fragment. "
+               "sentences, little spontaneous reactions in your own words, the odd sentence fragment. "
                "Never stiff, never official, never a little speech."),
     "friendly": ("Tone: warm and relaxed, like a friendly pharmacy assistant. Plain everyday words, "
                  "contractions, a light touch of humour when it fits; not stiff, not slangy."),
@@ -91,7 +91,9 @@ def style_settings(channel):
              f"- Length: at most {longest} short sentences per reply.",
              "- In French: the same tone in natural Quebec French (keep « vous »), never a word-for-word translation."]
     if getattr(ai, "casual_topic_bridges", True):
-        lines.append("- When you change topic, use a casual bridge in its own paragraph (\"Oh, and by the way...\").")
+        lines.append("- When you change topic, ease into it the way a person would (your own words, different "
+                     "every time), in its own paragraph.")
+    lines.append("- No stock phrases: never reuse a wording you already used in this conversation.")
     return "\n".join(lines)
 
 

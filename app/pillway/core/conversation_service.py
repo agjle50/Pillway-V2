@@ -558,6 +558,18 @@ class ConversationService:
 
     # ---- natural conversation (the AI writes the whole reply) ---------------------
 
+    @staticmethod
+    def _recent_openings(record, count=5):
+        """The first few words of Sarah's last replies, and of each new paragraph in them (that's where
+        she changes topic). The AI is told not to start or move on the same way again."""
+        openings = []
+        for message in [m for m in record["messages"] if m["role"] == "sarah"][-count:]:
+            for paragraph in str(message.get("text", "")).split("\n\n"):
+                words = paragraph.split()[:4]
+                if words:
+                    openings.append(" ".join(words))
+        return openings[-10:]
+
     def _natural_mode(self, record):
         return (get_settings().ai.conversation_style == "natural" and self.brain.live
                 and record["conversation"]["stage"] not in ("consent", "greeting"))
@@ -579,6 +591,8 @@ class ConversationService:
                 "questionnaire_done": done,
                 "priority_from_intake": intake.priority_questions(record),
                 "last_asked": convo.get("last_asking"),
+                # how Sarah's own recent replies began, and how she moved on: never sound the same twice
+                "your_recent_openings": self._recent_openings(record),
                 # a symptom to ask about BEFORE it may go to the pharmacist (see flag_policy.py)
                 "symptom_follow_up": ({"topic": convo["symptom_check"]["topic"],
                                        "what_they_said": next((m["text"] for m in record["messages"]
