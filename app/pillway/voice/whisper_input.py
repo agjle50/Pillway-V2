@@ -36,16 +36,21 @@ EARLY_SILENCE = 0.2                # seconds of quiet before the "early guess" t
 MAX_UTTERANCE = 20.0               # seconds; longer speech is cut and sent in pieces
 PRE_ROLL = 3                       # blocks kept from just before speech started
 
-# Rare words Whisper should know how to spell. ONLY names and units: every ordinary word put here
-# (like "yes" or "no") makes Whisper more likely to "hear" it. BUG FIX: the old hint ended with
-# "yes, no." and a list of topics, and "yeah yeah sure sure" came out as "no I'm not sure".
-PROMPT = {
-    "en": "Metformin, Ramipril, insulin, mmol, A1C.",
-    "fr": "Metformine, Ramipril, insuline, glycémie, mmol.",
-}
-# Whisper sometimes "hears" these in silence or noise; never send them as the patient's words.
-HALLUCINATIONS = {"", "you", "thank you", "thank you.", "thanks for watching", "thanks for watching!",
-                  "bye", "bye.", "merci", "merci.", "sous-titrage", "sous-titres réalisés par"}
+# The hint words and the "ignore these" list live in data/keywords.json ("whisper_hints",
+# "whisper_ignore") so they can be edited without touching code. BUG FIX kept there: the old hint
+# ended with "yes, no." and "yeah yeah sure sure" came out as "no I'm not sure".
+
+
+def hints(lang):
+    """Rare words Whisper should know how to spell (names and units only)."""
+    from ..core.content import keywords
+    words = keywords("whisper_hints")
+    return words.get(lang) or words["en"]
+
+
+def _ignored():
+    from ..core.content import keywords
+    return {h.lower().strip(" .!") for h in keywords("whisper_ignore")["phrases"]}
 
 
 def available():
@@ -141,7 +146,7 @@ def prompt_for(lang, extra_words=()):
     from config import get_settings
     words = [w for w in list(getattr(get_settings().call, "whisper_extra_words", []) or []) + list(extra_words or [])
              if isinstance(w, str) and w.strip()]
-    base = PROMPT.get(lang, PROMPT["en"])
+    base = hints(lang)
     seen = set()
     words = [w.strip() for w in words if not (w.strip().lower() in seen or seen.add(w.strip().lower()))]
     return base + (" " + ", ".join(words) + "." if words else "")
@@ -152,16 +157,17 @@ def transcribe(model, raw, lang, prompt=None, beam=None):
     import numpy as np
     from config import get_settings
     beam = beam or getattr(get_settings().call, "whisper_beam_size", 3)
+    threshold = getattr(get_settings().call, "whisper_no_speech_threshold", 0.6)
     audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     segments, _info = model.transcribe(
         audio, language="fr" if lang == "fr" else "en", beam_size=beam, vad_filter=False,
-        condition_on_previous_text=False, initial_prompt=prompt or PROMPT.get(lang, PROMPT["en"]),
-        no_speech_threshold=0.6, temperature=0.0, without_timestamps=True)
-    parts = [seg.text.strip() for seg in segments if getattr(seg, "no_speech_prob", 0) < 0.6]
+        condition_on_previous_text=False, initial_prompt=prompt or hints(lang),
+        no_speech_threshold=threshold, temperature=0.0, without_timestamps=True)
+    parts = [seg.text.strip() for seg in segments if getattr(seg, "no_speech_prob", 0) < threshold]
     text = " ".join(part for part in parts if part).strip()
-    if text.lower().strip(" .!") in {h.strip(" .!") for h in HALLUCINATIONS}:
+    if text.lower().strip(" .!") in _ignored():
         return ""
-    return "" if _only_hint_words(text, prompt or PROMPT.get(lang, PROMPT["en"])) else text
+    return "" if _only_hint_words(text, prompt or hints(lang)) else text
 
 
 def _only_hint_words(text, hint):

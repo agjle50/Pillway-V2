@@ -159,7 +159,7 @@ class CallMixin:
         quiet_for = now - state.setdefault("last_voice", now)
         if state.get("mic_missing") or state.get("speech_disabled"):
             return "missing"
-        if quiet_for > SILENCE_SECONDS:
+        if quiet_for > getattr(get_settings().call, "silence_notice_seconds", SILENCE_SECONDS):
             return "muted" if state.get("muted") else "silent"
         return None
 

@@ -35,14 +35,17 @@ from ...voice.tts import speak, stop as stop_speaking
 # filler ("One moment, let me think.") instead of leaving silence. The fillers are voiced in advance
 # when the call starts, so they play instantly.
 FILLER_AFTER_SECONDS = 4.0   # only for unusually slow replies (normal ones take ~1.5 s)
-FILLERS = {"en": ("One moment, let me think.", "Okay, give me a second.", "Let me look at that."),
-           "fr": ("Un instant, je réfléchis.", "D'accord, une seconde.", "Je regarde ça.")}
+def fillers(lang):
+    """Sarah's "one moment" lines (data/keywords.json "call_fillers")."""
+    from ...core.content import keywords
+    lines = keywords("call_fillers")
+    return tuple(lines.get(lang) or lines["en"])
 
 
 def voice_works(name, lang):
     """Can this voice speak RIGHT NOW? Tested by voicing the first filler line (which also caches it)."""
     from ...voice import deepseek_voice, natural_voice
-    line = FILLERS.get(lang, FILLERS["en"])[0]
+    line = fillers(lang)[0]
     try:
         if name == "deepseek":
             stream = deepseek_voice.prepare(line)
@@ -78,7 +81,7 @@ def lock_voice(state, lang):
                 debug_log.log("call", f"{state['voice']} voice failed its test: switching to {name or 'captions'}")
             state["voice"] = name
         debug_log.log("call", f"Sarah's voice for this call: {state['voice'] or 'none (captions only)'}")
-        for line in FILLERS.get(lang, FILLERS["en"])[1:]:
+        for line in fillers(lang)[1:]:
             try:
                 if state["voice"] == "deepseek":
                     deepseek_voice.prepare(line)
@@ -427,7 +430,7 @@ class CallAudioMixin:
         if self.patient_id not in self.service.busy:
             return
         state["filler_said"] = True
-        lines = FILLERS.get(self.lang, FILLERS["en"])
+        lines = fillers(self.lang)
         line = lines[state.setdefault("filler_count", 0) % len(lines)]
         state["filler_count"] += 1
         debug_log.log("call", "reply not ready yet: filler", after=f"{time.monotonic() - since:.1f}s",

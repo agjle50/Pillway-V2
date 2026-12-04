@@ -371,8 +371,8 @@ class HeardAsTests(unittest.TestCase):
 
 class WhisperHintTests(unittest.TestCase):
     def test_hint_has_no_everyday_words(self):
-        from pillway.voice.whisper_input import PROMPT
-        for hint in PROMPT.values():
+        from pillway.voice.whisper_input import hints
+        for hint in (hints("en"), hints("fr")):
             words = hint.lower().replace(",", " ").replace(".", " ").split()
             for word in ("yes", "no", "oui", "non"):
                 self.assertNotIn(word, words)
@@ -383,3 +383,26 @@ class WhisperHintTests(unittest.TestCase):
         self.assertTrue(_only_hint_words("Metformin, Ramipril, insulin.", hint))
         self.assertFalse(_only_hint_words("I take Metformin", hint))
         self.assertFalse(_only_hint_words("Metformin", hint))
+
+
+class KeywordsFileTests(unittest.TestCase):
+    """data/keywords.json is edited by hand: every entry must load and every pattern must work."""
+
+    def test_every_entry_loads_and_every_pattern_compiles(self):
+        import re
+        from pillway.core.content import keywords, load
+        from pillway.core.conversation_flow import question_list
+        data = load("keywords")
+        for name, entry in data.items():
+            if name == "_about":
+                continue
+            values = keywords(name)
+            if "regex" in values:
+                re.compile(values["regex"])
+        for pattern in keywords("question_words").values():
+            re.compile(pattern)
+        from pillway.storage.patient_store import PatientStore
+        record = PatientStore().load("maria")
+        missing = [q["id"] for q in question_list(record) if q["id"] not in keywords("question_words")]
+        self.assertEqual(missing, [])
+        self.assertTrue(keywords("call_fillers")["en"] and keywords("call_fillers")["fr"])

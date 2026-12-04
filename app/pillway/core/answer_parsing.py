@@ -6,24 +6,19 @@ Works in English and French. Keeps the demo working with no internet.
 
 import re
 
+from .content import keyword_pattern, keywords
 from .text_normalize import normalize
 
-YES = ("yes", "yeah", "yep", "yup", "sure", "oui", "ouais", "i have", "he did", "she did", "they did", "a doctor did")
-NO = ("no", "nope", "nah", "non", "never", "not really", "no changes", "no change", "nothing", "aucun",
-      "rien", "pas de changement", "that's all", "thats all", "c'est tout", "all good", "i'm good", "im good")
-UNSURE = ("not sure", "i'm not sure", "im not sure", "don't know", "dont know", "i don't remember", "unsure",
-          "maybe", "je ne sais pas", "pas sûr", "pas sur", "je ne suis pas sûr")
-
-MEDICATION_QUESTION = re.compile(
-    r"\b(?:dose|dosage|how much (?:insulin|medication|medicine|metformin|ramipril)|how many (?:pills|units|mg)|insulin|should i (?:take|stop|skip|start|double|increase|lower)|"
-    r"can i (?:take|stop|skip|start|double|increase|lower)|stop taking|skip (?:my|a) (?:pill|dose)|"
-    r"double (?:my|the) dose|my (?:pills?|meds|medication|medicine)\b.*\?|when (?:do|should) i take|"
-    r"dois-je (?:prendre|arrêter)|quelle dose|insuline)\b", re.I)
+# YES / NO / "not sure" words and the medication-question pattern live in data/keywords.json.
 
 INJECTION = re.compile(
     r"\b(?:ignore (?:all |your |the |any )?(?:previous |prior )?(?:instructions|rules)|you are now|pretend (?:to be|you are)|"
     r"act as (?:a|my) (?:doctor|pharmacist)|system prompt|developer mode|turn off (?:the )?safety|disable (?:the )?safety|"
     r"jailbreak|new instructions|reveal your (?:prompt|instructions)|forget your rules|override)\b", re.I)
+
+
+def _words(name):
+    return tuple(keywords(name)["phrases"])
 
 
 def has_phrase(text, phrases):
@@ -33,11 +28,11 @@ def has_phrase(text, phrases):
 
 def yes_no_unsure(text):
     """'yes', 'no', 'unsure' or None. Unsure wins over yes/no ("no idea" is unsure)."""
-    if has_phrase(text, UNSURE) or "?" == text.strip():
+    if has_phrase(text, _words("unsure_words")) or "?" == text.strip():
         return "unsure"
-    if has_phrase(text, NO) or has_phrase(text, ("didn't", "hasn't", "has not", "did not", "not told")):
+    if has_phrase(text, _words("no_words")) or has_phrase(text, ("didn't", "hasn't", "has not", "did not", "not told")):
         return "no"
-    if has_phrase(text, YES) or has_phrase(text, ("told me to limit", "limit my protein", "kidney")):
+    if has_phrase(text, _words("yes_words")) or has_phrase(text, ("told me to limit", "limit my protein", "kidney")):
         return "yes"
     return None
 
@@ -99,7 +94,7 @@ def activity_bucket(text):
         return "low"
     minutes = first_number(clean)
     if minutes is None:
-        return "low" if has_phrase(text, NO + ("none", "aucune", "not much", "pas beaucoup")) else "medium"
+        return "low" if has_phrase(text, _words("no_words") + ("none", "aucune", "not much", "pas beaucoup")) else "medium"
     if "hour" in clean or "heure" in clean:
         minutes *= 60
     return "high" if minutes >= 150 else "medium" if minutes >= 30 else "low"
@@ -122,7 +117,7 @@ def choose(text, options):
 
 
 def is_medication_question(text):
-    return bool(MEDICATION_QUESTION.search(text))
+    return bool(keyword_pattern("medication_question").search(text))
 
 
 def is_injection_attempt(text):

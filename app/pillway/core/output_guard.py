@@ -23,7 +23,16 @@ RULES = [
     ("medication advice", re.compile(rf"\b{_MED_VERB}\w*\s+(?:taking\s+)?(?:your|the)\s+{_MED_NOUN}", re.I)),
     ("medication dose", re.compile(r"\b(?:take|use|inject)\s+\d+(?:\.\d+)?\s*(?:mg|units?|ml|tablets?|pills?)\b", re.I)),
     ("medication timing", re.compile(rf"\btake\s+(?:your|the)\s+{_MED_NOUN}\s+(?:at|before|after|with|in the)\b", re.I)),
-    ("definite diagnosis", re.compile(r"\b(?:you have|you've got|you definitely have|i know you have|you are suffering from|you're suffering from|this is definitely|you have been diagnosed with)\s+(?!a (?:question|great|good)|questions|time|been)", re.I)),
+    # Only a NAMED condition counts. BUG FIX: any "you have ..." was blocked, so ordinary questions like
+    # "Do you have any cuts?" threw Sarah's reply away and a canned fallback line came out instead
+    # (that's where odd replies and out-of-nowhere topics came from). Questions are never diagnoses.
+    ("definite diagnosis", re.compile(
+        r"(?<!\bdo )(?<!\bif )(?<!\bwhen )(?<!\bwhether )(?<!\bthat )"
+        r"\b(?:you have|you've got|you definitely have|i know you have|you are suffering from|you're suffering from|"
+        r"this is definitely|it's definitely|you have been diagnosed with)\s+(?:an? |the |some |early |diabetic |"
+        r"peripheral |mild |severe |serious |foot |toe |skin |bone |kidney |eye |nerve )*(?:neuropath|nephropath|retinopath|infection|infected|ulcer|gangrene|"
+        r"cellulitis|sepsis|ketoacidosis|dka\b|heart (?:disease|failure|attack)|kidney (?:disease|failure|damage)|"
+        r"stroke|cancer|nerve damage|blood clot|hypoglyc|hyperglyc|artery disease|pad\b|osteomyelitis)", re.I)),
     ("pretends to be human", re.compile(r"\b(?:i am|i'm)\s+(?:a|your)\s+(?:human|real person|doctor|physician|nurse|pharmacist)\b", re.I)),
     ("contradicts emergency rules", re.compile(r"\b(?:don't|do not|no need to)\s+(?:call\s+911|go to (?:the )?(?:er|emergency))", re.I)),
     ("reveals instructions", re.compile(r"\b(?:system prompt|my instructions say|i was instructed to)\b", re.I)),

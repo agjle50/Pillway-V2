@@ -27,7 +27,7 @@ from ..storage.patient_store import PatientStore, new_id, now_iso
 from . import answer_parsing as parse
 from . import care_plan as care_plan_logic
 from . import flag_policy, flagging, intake, reply_builder, tasks
-from .content import advice
+from .content import advice, keyword_pattern, keywords
 from .conversation_flow import (ANSWER_HANDLERS, _generic_answer, empty_plan, go_back, plan_turn, question_fits,
                                 protein_targets, question_list, question_payload)
 from .output_guard import check_reply
@@ -36,25 +36,7 @@ from .patient_summary import detect_changes
 
 MEMORY_EVERY_N_TURNS = 3   # refresh Sarah's compact memory every 3rd patient message
 # Sarah already asked how bad the symptom is (so the follow-up is not added twice)
-# What each check-in question is about, in words a question about it would contain (EN + FR).
-QUESTION_WORDS = {
-    "diet": r"eat|food|meal|diet|breakfast|lunch|dinner|supper|snack|plate|cook|manger|mangez|repas|aliment|nourriture|assiette",
-    "protein_limit": r"protein|kidney|protéin|rein",
-    "feet": r"feet|foot|toe|heel|sole|pied|orteil|talon",
-    "blood_sugar": r"sugar|glucose|mmol|reading|meter|glycémie|sucre|lecture",
-    "blood_pressure": r"pressure|\bbp\b|tension|pression",
-    "eyes": r"\beyes?\b|vision|eye exam|retina|optometrist|yeux|\bœil|\boeil|vue|optométriste",
-    "salt": r"salt|salty|sodium|packaged|canned|takeout|take-out|deli|sel\b|salé|sodium|emballé|conserve",
-    "activity": r"walk|exercise|active|activity|minutes|move|moving|weights|strength|resistance|gym|sport|"
-                r"marche|exercice|activité|bouger|poids|musculation",
-    "alcohol": r"drink|alcohol|beer|wine|liquor|spirits|alcool|bière|\bvin\b|verre|boisson",
-    "smoking": r"smok|cigarette|tobacco|vap|quit|fum|tabac|cesser|arrêter",
-    "low_sugar": r"\blows?\b|shaky|sweaty|hypo|dizzy|basse|tremblant|hypoglyc",
-    "mood": r"feel|mood|stress|down|cope|coping|overwhelm|humeur|sentez|moral|stress|déprim",
-    "barriers": r"hard|harder|hardest|get in the way|difficult|tough|stop you|barrier|difficile|empêche|obstacle",
-    "concerns": r"worr|concern|on your mind|bother|inquiet|préoccup|tracasse",
-    "goal": r"goal|work on|aim|focus on|objectif|travailler sur",
-}
+# What each check-in question is about: data/keywords.json "question_words".
 
 
 def last_question(reply):
@@ -78,25 +60,20 @@ def plausible_correction(said, heard_as):
     return heard_as
 
 
-_NO_WORDS = re.compile(r"\b(no|nope|nah|not|never|none|nothing|don'?t|didn'?t|doesn'?t|haven'?t|hasn'?t|isn'?t|"
-                       r"wasn'?t|can'?t|won'?t|aren'?t|n'?t|non|pas|jamais|rien|aucun)\b", re.I)
-
-
 def _answer_polarity(text):
     """Does this answer contain a "no"-type word? Used so speech corrections can't flip the meaning."""
-    return bool(_NO_WORDS.search((text or "").replace("’", "'")))
+    return bool(keyword_pattern("flips_meaning").search((text or "").replace("’", "'")))
 
 
 def asks_about(reply, question_id):
     """True if Sarah's question in this reply is really about this check-in item (or we can't tell)."""
-    pattern = QUESTION_WORDS.get(question_id)
+    pattern = keywords("question_words").get(question_id)
     question = last_question(reply)
     if not pattern or not question:
         return True
     return re.search(pattern, question, re.I) is not None
 
 
-SEVERITY_ASKED = re.compile(r"1 (?:to|and|à|et) 10|how bad|how severe|how strong|à quel point|sur 10|out of 10", re.I)
 
 
 def load_questions_intro():
@@ -896,9 +873,7 @@ class ConversationService:
                     convo["stage"] = "wrap_up"
             # The check-in is over when every question is answered and the patient has nothing else to
             # add: the care plan is then ALWAYS drafted, even if the AI forgot to say it was finished.
-            nothing_else = (parse.yes_no_unsure(heard) == "no" or re.search(
-                r"that'?s (?:all|everything|it)|nothing else|no(?:pe)?,? (?:thanks|thank you)|i'?m good|c'est tout|rien d'autre",
-                heard, re.I))
+            nothing_else = (parse.yes_no_unsure(heard) == "no" or keyword_pattern("nothing_else").search(heard))
             if not remaining and convo["stage"] in ("questions", "wrap_up") and (
                     talk.get("finished") or (nothing_else and convo.get("wrap_up_asked"))):
                 convo["stage"] = "done"
@@ -917,9 +892,7 @@ class ConversationService:
                 reply += "\n\n" + advice("tier2_suffix", lang)   # tell them the pharmacist will see it (once)
             # A promise is a promise: if Sarah told the patient their pharmacist will check, make sure
             # the pharmacist really gets it (even when the AI didn't flag it or call it a medication question).
-            promised = re.search(r"(?:let|told|tell)\s+your pharmacist|pharmacist (?:know|will (?:check|follow|look|call|contact))"
-                                 r"|(?:sent|shared|passed) (?:it|this|that|your question) (?:on )?(?:to|with) your pharmacist"
-                                 r"|votre pharmacien (?:va|sera)|transmis", reply, re.I)
+            promised = keyword_pattern("pharmacist_promise").search(reply)
             if promised and not flag and not talk.get("medication_question"):
                 record["pharmacist_requests"].append({"id": new_id("req"), "time": now_iso(), "status": "open",
                                                       "reason": "Sarah told the patient you'd check: " + heard[:140]})
@@ -935,7 +908,7 @@ class ConversationService:
                 # already asked something, she asks "how bad" herself next turn (the AI is told about
                 # the symptom through checklist.symptom_follow_up). Only after 2 such turns, or when her
                 # reply asks nothing, does the app add the short question.
-                if SEVERITY_ASKED.search(reply):
+                if keyword_pattern("severity_asked").search(reply):
                     check["asked"] = True
                 elif "?" in reply and check.get("ai_turns", 0) < 2:
                     check["ai_turns"] = check.get("ai_turns", 0) + 1

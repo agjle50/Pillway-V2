@@ -16,10 +16,17 @@
 #    How Sarah talks and behaves ... the files in ai_instructions/ (plain text; see its README.md)
 #    Sarah's name, brand colours ... [branding]  assistant_name, red, navy ...
 #    Sarah's voice on calls ........ [call]      voice_engine, deepseek_voice, natural_voice_en ...
+#    Speech-to-text (Whisper) ...... [call]      whisper_model, whisper_beam_size, end_of_speech_seconds ...
+#    Whisper's hint words, noise to
+#      ignore, yes/no words, Sarah's
+#      "one moment" lines, keywords  data/keywords.json  (the file is set by [ai] keywords_file)
 #    Danger numbers (BP, sugar) .... [safety]
 #    Danger words, when to flag .... data/buzzwords.json  (flag_policy at the bottom)
 #    The check-in questions ........ data/questions.json
-#    Sarah's fixed replies ......... data/advice.json
+#    Sarah's fixed replies ......... data/advice.json  (greeting, "welcome back", tips ...)
+#    Monthly follow-up topics ...... data/follow_up_topics.json
+#    Daily check-in messages ....... data/check_in_messages.json
+#    French words and screens ...... data/french_strings.json, data/french_ui.json
 #    Care plan template ............ data/care_plan_template.json
 #    Pharmacist review on/off ...... [pharmacist] pharmacist_review_required
 #    Demo mode (no AI, no internet)  [ai]        demo_mode
@@ -51,6 +58,9 @@ base_url = ""
 json_mode = true
 # Folder with Sarah's instructions (plain text, editable: see ai_instructions/README.md).
 instructions_folder = "ai_instructions"
+# The words the app uses to hear and understand the patient: Whisper's hint words, noise to ignore,
+# yes / no / "not sure" words, Sarah's "one moment" lines on calls, and keyword patterns.
+keywords_file = "data/keywords.json"
 
 # One model per job. Change any one line to switch that job's model.
 #   "deepseek-flash"   fast and cheap: chats, calls, safety checks, memory
@@ -218,6 +228,10 @@ whisper_model = "small"
 # The quick model for the LIVE words you see appearing while you talk (they're then replaced by the
 # accurate final words). "base" = quick. "" = use whisper_model for both (slower live words).
 whisper_preview_model = "base"
+# How sure Whisper must be that there was speech at all (0.1 to 1.0). Lower = noise is ignored more
+# often (but very quiet speech may be dropped too); higher = more is kept. 0.6 is Whisper's usual value.
+whisper_no_speech_threshold = 0.6
+# The hint words Whisper gets and the noise it should ignore: data/keywords.json.
 # true = English calls use Whisper's English-only model ("base.en"): more accurate English at the
 # same speed. French always uses the bilingual model. Both are kept loaded, so EN/FR switching is instant.
 whisper_english_model = true
@@ -289,7 +303,10 @@ sarah_speech_rate = 165
 #   "computer"  = the computer's own built-in voice (offline, robotic)
 voice_engine = "deepseek"
 # If Sarah's reply isn't ready after this many seconds on a call, she says "One moment, let me think."
+# (Her "one moment" lines are in data/keywords.json, "call_fillers".)
 filler_after_seconds = 4.0
+# Show the small "we can't hear you" notice after this many seconds without hearing the patient.
+silence_notice_seconds = 8.0
 # How long the microphone stays closed after Sarah stops talking, so she never hears her own voice
 # (raise it if Sarah answers herself through loud speakers).
 echo_tail_seconds = 0.8

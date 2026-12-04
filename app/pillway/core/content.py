@@ -5,6 +5,7 @@ call clear_cache() after editing a file while the app runs (tests do this).
 """
 
 import json
+import re
 
 from config import get_settings
 
@@ -17,6 +18,7 @@ FILES = {
     "check_in_messages": lambda s: s.check_ins.check_in_messages_file,
     "french_strings": lambda s: s.french.french_strings_file,
     "follow_up_topics": lambda s: "data/follow_up_topics.json",
+    "keywords": lambda s: getattr(s.ai, "keywords_file", "") or "data/keywords.json",
 }
 
 
@@ -30,6 +32,24 @@ def load(name):
 
 def clear_cache():
     _cache.clear()
+    _patterns.clear()
+
+
+_patterns = {}
+
+
+def keywords(name):
+    """One entry of data/keywords.json (the words the app uses to hear and understand the patient),
+    without its "_about" note."""
+    entry = load("keywords")[name]
+    return {k: v for k, v in entry.items() if k != "_about"} if isinstance(entry, dict) else entry
+
+
+def keyword_pattern(name, key="regex"):
+    """A regex from data/keywords.json, compiled once (case-insensitive)."""
+    if (name, key) not in _patterns:
+        _patterns[(name, key)] = re.compile(keywords(name)[key], re.I)
+    return _patterns[(name, key)]
 
 
 def advice(key, lang, **values):
