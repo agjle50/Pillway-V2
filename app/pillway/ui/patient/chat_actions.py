@@ -175,6 +175,7 @@ class ChatActionsMixin:
             transcribe=True,
         )
         self.voice_listener.language = self.lang
+        self.voice_listener.extra_words = [m.get("name", "") for m in (getattr(self, "record", None) or {}).get("medications", [])]
         if not voice_typing_may_listen(self):
             self.voice_listener.set_muted(True)
         self.voice_typing_active = True

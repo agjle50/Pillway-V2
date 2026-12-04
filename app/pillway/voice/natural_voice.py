@@ -347,6 +347,7 @@ def speak(text, lang, should_stop, on_playing=None):
         threading.Thread(target=collect_rest, daemon=True).start()
     else:
         ready.put(None)
+    played = False
     while not should_stop():
         item = ready.get()
         if item is None:
@@ -354,4 +355,10 @@ def speak(text, lang, should_stop, on_playing=None):
         if isinstance(item, Unfinished):
             print(f"[natural voice] couldn't voice the rest ({item}); reading it with the computer's voice")
             raise item
+        if played:   # a short breath between paragraphs (same as the DeepSeek voice; French uses this one)
+            from .deepseek_voice import _piece_pause
+            end = time.monotonic() + _piece_pause()
+            while time.monotonic() < end and not should_stop():
+                time.sleep(0.03)
         play(item, should_stop, on_playing)
+        played = True

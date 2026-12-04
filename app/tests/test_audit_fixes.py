@@ -317,3 +317,24 @@ class RelatedFlagTests(unittest.TestCase):
         self.assertIsNone(flagging.related_open_flag(self.record("blood sugar very high"), "blood pressure very high"))
         self.assertIsNone(flagging.related_open_flag(self.record("foot sore"), "mouth sore"))
         self.assertIsNone(flagging.related_open_flag(self.record("foot sore"), "concern noted by AI"))
+
+
+class SpeechSettingsTests(unittest.TestCase):
+    """The speech and style settings in settings.toml really reach Whisper and Sarah."""
+
+    def test_english_gets_the_english_model_and_french_the_bilingual_one(self):
+        from pillway.voice import whisper_input
+        self.assertTrue(whisper_input.model_name("en").endswith(".en"))
+        self.assertFalse(whisper_input.model_name("fr").endswith(".en"))
+
+    def test_the_patients_medicines_help_whisper_spell_them(self):
+        from pillway.voice import whisper_input
+        self.assertIn("Metformin", whisper_input.prompt_for("en", ["Metformin"]))
+        self.assertIn("Metformine", whisper_input.prompt_for("fr", ["Metformin"]))
+
+    def test_sarahs_tone_and_length_settings_are_in_her_instructions(self):
+        from pillway.ai.brain import conversation_system_prompt
+        call = conversation_system_prompt("en", "call")
+        self.assertIn("very casual and human", call)
+        self.assertIn("at most 3 short sentences", call)
+        self.assertIn("Quebec French", conversation_system_prompt("fr", "chat"))

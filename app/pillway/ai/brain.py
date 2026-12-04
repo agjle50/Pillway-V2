@@ -71,6 +71,30 @@ def system_prompt(lang="en"):
     return text + "\n\n# Worked examples\n\n" + _examples()
 
 
+TONES = {
+    "casual": ("Tone: very casual and human, like a friendly nurse who knows them. Contractions, short "
+               "sentences, little reactions (\"Oh nice.\", \"Mm, yeah.\", \"Ah, okay.\"), the odd sentence fragment. "
+               "Never stiff, never official, never a little speech."),
+    "friendly": ("Tone: warm and relaxed, like a friendly pharmacy assistant. Plain everyday words, "
+                 "contractions, a light touch of humour when it fits; not stiff, not slangy."),
+    "professional": ("Tone: warm but professional, like a careful clinic nurse. Plain words, complete "
+                     "sentences, no slang."),
+}
+
+
+def style_settings(channel):
+    """The [ai] style settings from settings.toml, as instructions (sarah_tone, reply lengths, bridges)."""
+    ai = get_settings().ai
+    longest = getattr(ai, "call_reply_max_sentences", 3) if channel == "call" else getattr(ai, "chat_reply_max_sentences", 4)
+    lines = ["**Settings for this conversation (these win over anything above):**",
+             "- " + TONES.get(getattr(ai, "sarah_tone", "casual"), TONES["casual"]),
+             f"- Length: at most {longest} short sentences per reply.",
+             "- In French: the same tone in natural Quebec French (keep « vous »), never a word-for-word translation."]
+    if getattr(ai, "casual_topic_bridges", True):
+        lines.append("- When you change topic, use a casual bridge in its own paragraph (\"Oh, and by the way...\").")
+    return "\n".join(lines)
+
+
 def conversation_system_prompt(lang="en", channel="chat"):
     """Natural mode: the same persona and hard rules, but Sarah writes the whole reply.
 
@@ -81,7 +105,7 @@ def conversation_system_prompt(lang="en", channel="chat"):
     head = full.split("# Your job in each turn")[0]
     tail = full.split("# Existing Sarah guidance", 1)[1] if "# Existing Sarah guidance" in full else ""
     job = instructions("conversation").replace("{{", "{").replace("}}", "}")
-    channel_text = instructions("call" if channel == "call" else "chat").strip()
+    channel_text = instructions("call" if channel == "call" else "chat").strip() + "\n\n" + style_settings(channel)
     marker = "Answer ONLY with JSON in this exact shape"
     job = job.replace(marker, channel_text + "\n\n" + marker, 1) if marker in job else job + "\n\n" + channel_text
     return head + job + "\n\n# Existing Sarah guidance" + tail

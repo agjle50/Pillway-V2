@@ -129,7 +129,7 @@ class PillwayApp(
             from .storage.paths import data_folder
             from .voice import whisper_input
             if whisper_input.available():  # load the speech model now, so the mic is instant later
-                whisper_input.preload(data_folder() / "models")
+                whisper_input.preload(data_folder() / "models", lang=settings.patient.default_language)
         self.service = ConversationService(store=self.store)
         self.role = None                  # None = sign-in screen, "patient" or "pharmacist"
         self.lang = settings.patient.default_language

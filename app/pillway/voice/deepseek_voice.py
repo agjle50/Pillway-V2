@@ -113,6 +113,14 @@ _streams = collections.OrderedDict()   # text -> VoiceStream (the last few, so e
 _lock = threading.Lock()
 
 
+def _piece_pause():
+    try:
+        from config import get_settings
+        return float(getattr(get_settings().call, "pause_between_topics_seconds", PIECE_PAUSE))
+    except Exception:
+        return PIECE_PAUSE
+
+
 def prepare(text):
     """Start voicing `text` now (or return the stream already started for the same text)."""
     from .natural_voice import chunks_for
@@ -155,7 +163,7 @@ def speak(text, should_stop, on_playing=None):
             if index and played_any and not should_stop():
                 # a short breath between pieces (each piece is a paragraph or a sentence), so a new
                 # topic doesn't crash straight into the last one
-                out.write(b"\x00\x00" * int(SAMPLE_RATE * PIECE_PAUSE))
+                out.write(b"\x00\x00" * int(SAMPLE_RATE * _piece_pause()))
             while not should_stop():
                 with stream.changed:
                     available_bytes = len(stream.audio) - position
