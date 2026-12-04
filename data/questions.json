@@ -1,5 +1,5 @@
 {
-  "_about": "The questions Sarah asks, ONE at a time, in this order. Edit wording freely. 'fr' text is machine-written Canadian French: needs review by a French speaker. 'skip_if' hides a question for some patients (e.g. smoking question only for smokers). The protein question is always asked BEFORE any protein advice (that rule is in code: core/conversation_flow.py).",
+  "_about": "The questions Sarah asks, ONE at a time, in this order. Edit wording freely. 'fr' text is machine-written Canadian French: needs review by a French speaker. 'skip_if' hides a question for some patients (e.g. smoking question only for smokers). The protein question is always asked BEFORE any protein advice (that rule is in code: app/pillway/core/conversation_flow.py).",
   "intro": {
     "summary_en": "From your questionnaire, it looks like you're managing {conditions}. Your last blood pressure reading was {last_bp}, {smoking_text}, and you're taking {medications}.",
     "summary_fr": "D'après votre questionnaire, vous gérez {conditions}. Votre dernière mesure de tension artérielle était de {last_bp}, {smoking_text}, et vous prenez {medications}.",

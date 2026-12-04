@@ -23,7 +23,7 @@ to be sure). Each file is written in everyday English for the AI.
 - **Don't remove `{curly words}`** like `{assistant}`, `{language}` or `{thresholds}`: the app fills them in.
   In `sarah_rules.md` and `conversation.md`, a literal `{` in an example is written `{{`.
 - **Safety still has a second layer in code**: the danger-word lists in `data/buzzwords.json` and the
-  reply checker (`pillway/core/output_guard.py`) work even if these files are changed.
+  reply checker (`app/pillway/core/output_guard.py`) work even if these files are changed.
 - Want a different folder (for example to try a new version of the instructions)? Copy this folder and
   set `instructions_folder = "your_folder"` under `[ai]` in `pillway_config.toml`.
 - Other things you can change without code: the check-in questions (`data/questions.json`), Sarah's fixed

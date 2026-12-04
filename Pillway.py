@@ -4,6 +4,10 @@ This file only checks your Python setup, reads the command-line options and open
 """
 
 import sys
+from pathlib import Path
+
+# All the code lives in the app/ folder; the settings and content you edit live next to this file.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "app"))
 
 MINIMUM_PYTHON = (3, 11)
 

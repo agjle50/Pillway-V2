@@ -1,5 +1,5 @@
 {
-  "_about": "Danger words that layer 1 (core/safety_rules.py) looks for in every patient message. Works with no internet and no AI. Tier 1 = urgent, Tier 2 = watch, Tier 3 = background context only (never an alert). To add a word: add it to the 'phrases' list of the right rule, save, restart. Plurals are matched automatically (sore = sores). Pharmacists can also add words per patient in the app.",
+  "_about": "Danger words that layer 1 (app/pillway/core/safety_rules.py) looks for in every patient message. Works with no internet and no AI. Tier 1 = urgent, Tier 2 = watch, Tier 3 = background context only (never an alert). To add a word: add it to the 'phrases' list of the right rule, save, restart. Plurals are matched automatically (sore = sores). Pharmacists can also add words per patient in the app.",
   "tier1": [
     {
       "topic": "vomiting",

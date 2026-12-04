@@ -9,7 +9,7 @@ When a line is approved, fix it in the data file it names; when all are done, se
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]      # the project folder (data/ lives there; this tool is in app/tools)
 
 
 def load(name):
@@ -48,7 +48,7 @@ def main():
         lines.append("")
         total += len(rows)
     lines.insert(5, f"**{total} strings in total.**\n")
-    out = ROOT / "docs" / "french_review.md"
+    out = ROOT / "app" / "docs" / "french_review.md"
     out.write_text("\n".join(lines), encoding="utf-8")
     print(f"Wrote {out} ({total} strings)")
 

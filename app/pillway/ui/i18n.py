@@ -22,7 +22,8 @@ def french_ui():
     if _FRENCH_UI is None:
         import json
         from pathlib import Path
-        path = Path(__file__).resolve().parents[2] / "data" / "french_ui.json"
+        from config import get_settings
+        path = get_settings().path("data/french_ui.json")
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):

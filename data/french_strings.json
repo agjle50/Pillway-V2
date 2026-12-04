@@ -1,5 +1,5 @@
 {
-  "_about": "Every patient-facing label in the app, English and Canadian French. French is machine-written: status 'needs review' until a French speaker approves it (set reviewed to true). docs/french_review.md is generated from this file and the other data files.",
+  "_about": "Every patient-facing label in the app, English and Canadian French. French is machine-written: status 'needs review' until a French speaker approves it (set reviewed to true). app/docs/french_review.md is generated from this file and the other data files.",
   "reviewed": false,
   "strings": {
     "tab.check_up": {"en": "Check up", "fr": "Suivi"},

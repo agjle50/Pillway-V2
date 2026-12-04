@@ -39,7 +39,7 @@ class SaveKeyTests(unittest.TestCase):
             self.assertFalse(KEY_PATTERN.match(bad))
 
     def test_the_local_file_is_gitignored(self):
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[2]
         self.assertIn("pillway_config.local.toml", (root / ".gitignore").read_text())
 
 

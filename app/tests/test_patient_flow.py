@@ -10,7 +10,7 @@ from tests.helpers import use_temp_settings
 use_temp_settings()
 
 from config import get_settings  # noqa: E402
-from config.loader import ROOT  # noqa: E402
+from config.loader import CODE_FOLDER, ROOT  # noqa: E402
 from pillway.core import care_plan  # noqa: E402
 from pillway.core.conversation_service import ConversationService  # noqa: E402
 from pillway.core.output_guard import check_reply  # noqa: E402
@@ -182,7 +182,7 @@ class PersistenceTests(unittest.TestCase):
         script = ("import json,sys; sys.path.insert(0, %r);"
                   "from config import load_settings, set_settings; s=load_settings(); s.storage.data_folder=%r; set_settings(s);"
                   "from pillway.storage.patient_store import PatientStore; print(json.dumps(PatientStore().load('maria')))"
-                  % (str(ROOT), settings.storage.data_folder))
+                  % (str(CODE_FOLDER), settings.storage.data_folder))
         output = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, cwd=ROOT, check=True)
         after = json.loads(output.stdout)
         self.assertEqual(after["messages"], before["messages"])

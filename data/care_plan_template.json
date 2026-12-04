@@ -1,6 +1,6 @@
 {
- "_about": "Pillway's SIMPLE care plan. Four short sections in everyday words. 'suggested' lines get a value the AI (or the backup rules) proposes from the patient's answers; the pharmacist must check each one (it's highlighted with the reason) and can change it. 'computed' = worked out by the app (protein from weight). Lines are only included when the patient's answers make them relevant (rules in pillway/core/care_plan.py). Topics follow Pillway's brief (diet, health and lifestyle, smoking, eye health/retinopathy, feet, blood sugar, blood pressure) and only fit the patient's conditions. 'recommendations' is the fixed list from Pillway's guidelines: the AI can only choose from it, never invent new ones. The longer original template (copied from 'diabets care plan.pdf') is in git history.",
- "source_pdf": "docs/diabets care plan.pdf",
+ "_about": "Pillway's SIMPLE care plan. Four short sections in everyday words. 'suggested' lines get a value the AI (or the backup rules) proposes from the patient's answers; the pharmacist must check each one (it's highlighted with the reason) and can change it. 'computed' = worked out by the app (protein from weight). Lines are only included when the patient's answers make them relevant (rules in app/pillway/core/care_plan.py). Topics follow Pillway's brief (diet, health and lifestyle, smoking, eye health/retinopathy, feet, blood sugar, blood pressure) and only fit the patient's conditions. 'recommendations' is the fixed list from Pillway's guidelines: the AI can only choose from it, never invent new ones. The longer original template (copied from 'diabets care plan.pdf') is in git history.",
+ "source_pdf": "app/docs/challenge/diabets care plan.pdf",
  "journey_steps": [
   {
    "id": "questionnaire",
