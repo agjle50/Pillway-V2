@@ -50,7 +50,7 @@ class StageScriptTests(unittest.TestCase):
         self.assertIn("limit protein", replies[2])
         self.assertIn("62 to 78 g", replies[3])
         self.assertIn("Where on your foot", replies[4])
-        self.assertIn("A pharmacist will contact you soon", replies[4])
+        self.assertIn("they'll get back to you soon", replies[4])
         foot = [f for f in record["flags"] if f["tier"] == 1]
         self.assertEqual(len(foot), 1)
         self.assertTrue(foot[0]["details"])

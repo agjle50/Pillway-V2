@@ -40,20 +40,20 @@
     "fr": "C'est une excellente question pour votre pharmacien, je la lui ai transmise."
   },
   "tier1_suffix": {
-    "en": "A pharmacist will contact you soon. If you feel very unwell, call 911 or go to the nearest emergency department.",
-    "fr": "Un pharmacien communiquera avec vous bientôt. Si vous vous sentez très mal, composez le 911 ou rendez-vous à l'urgence la plus proche."
+    "en": "And if you start feeling really unwell, call 911 or go to the nearest emergency department.",
+    "fr": "Et si vous commencez à vous sentir vraiment mal, appelez le 911 ou allez à l'urgence la plus proche."
   },
   "tier1_intro": {
-    "en": "Thank you for telling me. This is important, so I've shared it with your pharmacist right away.",
-    "fr": "Merci de me l'avoir dit. C'est important, alors je l'ai transmis à votre pharmacien immédiatement."
+    "en": "Okay, thanks for telling me. That's something your pharmacist should see right away, so I've sent it to them and they'll get back to you soon.",
+    "fr": "D'accord, merci de me le dire. C'est quelque chose que votre pharmacien doit voir tout de suite, alors je le lui ai envoyé et il vous recontactera bientôt."
   },
   "tier2_suffix": {
     "en": "I've shared this with your pharmacist so they can keep an eye on it.",
     "fr": "J'ai transmis ceci à votre pharmacien pour qu'il puisse faire un suivi."
   },
   "flag_followup_thanks": {
-    "en": "Thank you, those details will help your pharmacist. A pharmacist will contact you soon.",
-    "fr": "Merci, ces détails aideront votre pharmacien. Un pharmacien communiquera avec vous bientôt."
+    "en": "Okay, got it, I've added that for your pharmacist. They'll be in touch soon.",
+    "fr": "D'accord, c'est noté, je l'ai ajouté pour votre pharmacien. Il vous contactera bientôt."
   },
   "possible_issue": {
     "en": "That could be {issue}, since {reason}. Your pharmacist will go over it with you.",
@@ -290,16 +290,16 @@
     "fr": "Ceci pourrait être une urgence. Composez le 911 maintenant, ou demandez à quelqu'un de vous conduire à l'urgence la plus proche. N'attendez pas notre réponse."
   },
   "symptom_followup_ask": {
-    "en": "I'm sorry you're dealing with that. How bad is it from 1 to 10, and since when? Is it getting better or worse?",
-    "fr": "Je suis désolée que vous viviez ça. À quel point est-ce intense, de 1 à 10, et depuis quand? Est-ce que ça s'améliore ou ça empire?"
+    "en": "Oh, sorry to hear that. How bad is it, like from 1 to 10? And is it getting better or worse?",
+    "fr": "Oh, désolée d'entendre ça. C'est à quel point, sur 10? Et est-ce que ça s'améliore ou ça empire?"
   },
   "symptom_mild": {
-    "en": "Thanks. I've noted that for your pharmacist. If it gets worse, or you feel very unwell, tell me right away or call 911.",
-    "fr": "Merci. Je l'ai noté pour votre pharmacien. Si ça empire ou si vous vous sentez très mal, dites-le-moi tout de suite ou composez le 911."
+    "en": "Okay, got it, I've noted that for your pharmacist. If it gets worse or you feel really unwell, tell me right away or call 911.",
+    "fr": "D'accord, c'est noté pour votre pharmacien. Si ça empire ou si vous vous sentez vraiment mal, dites-le-moi tout de suite ou appelez le 911."
   },
   "symptom_sent": {
-    "en": "Thank you. That sounds like something your pharmacist should look at, so I've sent it to them now.",
-    "fr": "Merci. Votre pharmacien devrait regarder ça, alors je le lui ai transmis maintenant."
+    "en": "Okay, thanks. That's one your pharmacist should look at, so I've sent it to them.",
+    "fr": "D'accord, merci. C'est quelque chose que votre pharmacien devrait regarder, alors je le lui ai envoyé."
   },
   "plan_not_enough": {
     "en": "Thanks for your time today. I don't have enough to write a care plan that really fits you yet, so I've asked your pharmacist to give you a call. You can talk to me here any time.",

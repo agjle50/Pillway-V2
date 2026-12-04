@@ -92,6 +92,7 @@ SCHEMA = {
         "voice_engine": ("deepseek", str, ["deepseek", "microsoft", "computer"]),
         "filler_after_seconds": (4.0, float, (1.0, 30.0)),
         "echo_tail_seconds": (0.8, float, (0.2, 5.0)),
+        "end_of_speech_seconds": (0.5, float, (0.3, 2.0)),
         "deepseek_voice": ("stella", str, ["stella", "tide"]),
         "natural_voice": (True, bool, None),
         "natural_voice_en": ("en-US-AvaMultilingualNeural", str, None),

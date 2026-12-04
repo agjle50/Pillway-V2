@@ -203,6 +203,9 @@ sarah_speech_rate = 165
 voice_engine = "deepseek"
 # If Sarah's reply isn't ready after this many seconds on a call, she says "One moment, let me think."
 filler_after_seconds = 4.0
+# How many seconds of quiet mean "the patient has finished talking" (Whisper engine). Lower = Sarah
+# answers sooner; raise it (0.7 to 0.9) if Sarah cuts people off while they pause to think.
+end_of_speech_seconds = 0.5
 # How long the microphone stays closed after Sarah stops talking, so she never hears her own voice
 # (raise it if Sarah answers herself through loud speakers).
 echo_tail_seconds = 0.8

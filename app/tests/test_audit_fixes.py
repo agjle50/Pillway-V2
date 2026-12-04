@@ -244,3 +244,76 @@ class SweepFixTests(unittest.TestCase):
     def test_plain_confused_is_asked_about_not_ignored_and_not_911(self):
         text = "my wife says I seem confused"
         self.assertEqual(flag_policy.classify(check_message(text), text), "follow_up")
+
+
+class OneVoiceTests(unittest.TestCase):
+    """Sarah sounds like ONE person: no canned lines glued onto her own reply."""
+
+    def test_the_urgent_reply_is_short_and_asks_one_question(self):
+        from pillway.core import reply_builder
+        record = {"language": "en", "profile": {}}
+        decision = {"ask_next": "Where on your foot is the sore? How long has it been there? How bad is it?"}
+        issues = [{"issue": "a foot ulcer", "reason": "the patient reports a foot symptom"}]
+        reply, statements = reply_builder.build_tier1(record, decision, issues)
+        self.assertEqual(reply.count("?"), 1, reply)
+        self.assertIn("Where on your foot is the sore?", reply)
+        self.assertNotIn("the patient", reply)              # the pharmacist's note is not read out
+        self.assertEqual(reply.lower().count("pharmacist"), 1, reply)
+        self.assertIn("911", reply)
+        self.assertEqual(statements[0]["issue"], "a foot ulcer")   # still saved for the pharmacist
+
+    def test_no_canned_how_bad_question_after_sarahs_own_question(self):
+        import re
+        source = Path(__file__).resolve().parents[1] / "pillway" / "core" / "conversation_service.py"
+        text = source.read_text(encoding="utf-8")
+        self.assertRegex(text, re.compile(r'elif "\?" in reply and check\.get\("ai_turns", 0\) < 2'))
+
+
+class EarlyGuessTests(unittest.TestCase):
+    """Calls: Whisper starts writing down the words during the pause, so Sarah gets them sooner."""
+
+    def run_levels(self, levels):
+        from pillway.voice.whisper_input import Segmenter
+        block, segmenter, events = b"\x01\x00" * 1600, Segmenter(0.5), []
+        for index, level in enumerate(levels):
+            pause_before = segmenter.pause
+            finished = segmenter.feed(block, level)
+            if segmenter.early_audio():
+                events.append(("early", index, segmenter.pause))
+            if finished:
+                events.append(("final", index, pause_before))
+        return events
+
+    def test_the_early_guess_starts_before_the_end_of_speech(self):
+        events = self.run_levels([0.001] * 5 + [0.2] * 10 + [0.001] * 8)
+        self.assertEqual([e[0] for e in events], ["early", "final"])
+        self.assertLess(events[0][1], events[1][1])
+        self.assertEqual(events[0][2], events[1][2])        # same pause: the guess is used
+
+    def test_talking_again_makes_the_old_guess_stale(self):
+        events = self.run_levels([0.001] * 5 + [0.2] * 10 + [0.001] * 3 + [0.2] * 5 + [0.001] * 8)
+        early = [e for e in events if e[0] == "early"]
+        final = [e for e in events if e[0] == "final"]
+        self.assertEqual(len(early), 2)
+        self.assertNotEqual(early[0][2], final[0][2])       # first guess is thrown away
+        self.assertEqual(early[1][2], final[0][2])          # the newest one is used
+
+
+class RelatedFlagTests(unittest.TestCase):
+    """A new urgent finding about the same thing updates the open alert instead of a second alarm."""
+
+    def record(self, topic):
+        from datetime import datetime
+        return {"flags": [{"id": "f1", "status": "open", "tier": 1, "topic": topic,
+                           "time": datetime.now().astimezone().isoformat()}]}
+
+    def test_same_body_part_is_the_same_alert(self):
+        from pillway.core import flagging
+        self.assertIsNotNone(flagging.related_open_flag(self.record("foot sore"), "foot problem"))
+        self.assertIsNotNone(flagging.related_open_flag(self.record("sore on the feet"), "diabetic foot ulcer"))
+
+    def test_different_problems_stay_separate(self):
+        from pillway.core import flagging
+        self.assertIsNone(flagging.related_open_flag(self.record("blood sugar very high"), "blood pressure very high"))
+        self.assertIsNone(flagging.related_open_flag(self.record("foot sore"), "mouth sore"))
+        self.assertIsNone(flagging.related_open_flag(self.record("foot sore"), "concern noted by AI"))

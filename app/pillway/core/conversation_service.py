@@ -181,7 +181,8 @@ class ConversationService:
             record["sessions"].append(session)
             record["conversation"]["session_id"] = session["id"]
             if previous:   # a new conversation: an old "how bad is it?" is not waiting for an answer anymore
-                for key in ("symptom_check", "symptom_resume", "symptom_result"):
+                # (nor is an old "tell me more about it": "hi Sarah" on a new call is not a detail of it)
+                for key in ("symptom_check", "symptom_resume", "symptom_result", "pending_flag_followup"):
                     record["conversation"].pop(key, None)
             if record["consent"]["accepted"] and previous:
                 record["conversation"]["stage"] = "done"
@@ -470,6 +471,19 @@ class ConversationService:
 
     def _urgent_turn(self, patient_id, text, layer1, message_id, decision, channel, on_update):
         record = self.store.load(patient_id)
+        if self._natural_mode(record) and not record["conversation"].get("pending_flag_followup"):
+            # the same problem was already sent as urgent a moment ago (e.g. "a small sore on my heel"
+            # after "I noticed something on my feet"): it's an update, not a second alarm
+            related = flagging.related_open_flag(record, flagging._primary_topic(layer1, None))
+            if related and related.get("message_id") != message_id:
+                def wait_for_details(record):
+                    record["conversation"]["pending_flag_followup"] = {"flag_id": related["id"], "resume": None}
+                record = self.store.update(patient_id, wait_for_details)
+        if record["conversation"].get("pending_flag_followup") and self._natural_mode(record):
+            # BUG FIX ("two Sarahs"): "a small sore on my heel" right after Sarah sent the foot problem
+            # to the pharmacist repeated the whole urgent speech and asked "where on your foot?".
+            # These are the details: they go on the alert, and Sarah just carries on.
+            return self._flag_followup_turn(patient_id, text, message_id, channel, on_update)
         demo_issues = self.brain.demo.reply(record, {"ai_role": None, "advice_key": None, "side_effects": []},
                                             text, layer1)["possible_issues"]
 
@@ -646,7 +660,9 @@ class ConversationService:
             facts["last_blood_pressure"] = record["profile"]["last_bp"]
         return facts
 
-    def _natural_turn(self, patient_id, text, layer1, message_id, channel, on_update):
+    def _natural_turn(self, patient_id, text, layer1, message_id, channel, on_update, followup_flag_id=None):
+        """followup_flag_id: this message adds details to an urgent problem already sent to the
+        pharmacist, so it gets no second alert and no second urgent speech: Sarah replies herself."""
         record = self.store.load(patient_id)
         with ThreadPoolExecutor(max_workers=2) as pool:
             flag_job = pool.submit(self.brain.flag_check, record, text, layer1)
@@ -691,6 +707,21 @@ class ConversationService:
         if layer2 and layer2.get("emergency"):      # the AI recognised a possible emergency: 911 at once
             return self._emergency_turn(patient_id, heard, layer1, message_id, channel, layer2)
         decision, gated = self._gate(flagging.decide(layer1, layer2, flag_status), layer1, layer2, heard)
+        if decision["final_tier"] == 1 and not followup_flag_id:
+            # BUG FIX ("two Sarahs"): "It's getting worse" about a foot sore she JUST sent to the
+            # pharmacist gave the whole urgent speech again and a second alert. It's an update.
+            related = flagging.related_open_flag(self.store.load(patient_id),
+                                                 flagging._primary_topic(layer1, layer2))
+            if related:
+                followup_flag_id = related["id"]
+
+                def add_details(record):
+                    for flag in record["flags"]:
+                        if flag["id"] == related["id"]:
+                            flag.setdefault("details", []).append({"text": heard, "time": now_iso(),
+                                                                   "message_id": message_id})
+                            flag["updated"] = now_iso()
+                self.store.update(patient_id, add_details)
         wants_care_plan = [False]
 
         def change(record):
@@ -704,12 +735,15 @@ class ConversationService:
             if decision["final_tier"]:
                 if message.get("flag_id"):
                     flag = flagging.upgrade_with_layer2(record, message["flag_id"], layer1, layer2, flag_status)
+                elif followup_flag_id:   # the details are already on that alert
+                    flag = next((f for f in record["flags"] if f["id"] == followup_flag_id), None)
                 else:
                     flag = flagging.apply_flag(record, message, decision, layer1, layer2, source=channel)
-                message.update(tier=flag["tier"], flag_id=flag["id"])
+                if flag:
+                    message.update(tier=flag["tier"], flag_id=flag["id"])
             else:
                 flagging.apply_flag(record, message, decision, layer1, layer2, source=channel)  # audit only
-            if flag and flag["tier"] == 1:  # the AI safety check found something urgent
+            if flag and flag["tier"] == 1 and not followup_flag_id:  # the AI safety check found something urgent
                 reply, statements = reply_builder.build_tier1(record, decision, talk.get("possible_issues", []))
                 convo["pending_flag_followup"] = {"flag_id": flag["id"], "resume": None}
                 self._save_issues(record, statements, message_id)
@@ -798,9 +832,18 @@ class ConversationService:
             check = convo.get("symptom_check")
             if check and not check.get("asked"):
                 # BUG FIX: any "?" used to count, so an answer to another question was taken as "how bad"
-                if not SEVERITY_ASKED.search(reply):
+                # BUG FIX ("two Sarahs"): the canned "how bad is it from 1 to 10?" was glued onto an AI
+                # reply that was already asking its own question. Now ONE voice per reply: if Sarah
+                # already asked something, she asks "how bad" herself next turn (the AI is told about
+                # the symptom through checklist.symptom_follow_up). Only after 2 such turns, or when her
+                # reply asks nothing, does the app add the short question.
+                if SEVERITY_ASKED.search(reply):
+                    check["asked"] = True
+                elif "?" in reply and check.get("ai_turns", 0) < 2:
+                    check["ai_turns"] = check.get("ai_turns", 0) + 1
+                else:
                     reply += "\n\n" + advice("symptom_followup_ask", lang)
-                check["asked"] = True
+                    check["asked"] = True
             convo.pop("symptom_result", None)
             asking = talk.get("asking")
             convo["last_asking"] = asking if asking in known and asking not in convo["answers"] else None
@@ -871,7 +914,7 @@ class ConversationService:
                                            layer1, layer2, source=channel)
                 if flag:
                     message.update(tier=flag["tier"], flag_id=flag["id"])
-                    reply += "\n\n" + advice("tier1_intro", record["language"])
+                    reply = advice("tier1_intro", record["language"])   # replaces "thanks, I've noted it"
             new = convo.get("symptom_check")
             if new and not new.get("asked"):         # a NEW symptom in the answer: ask about it first
                 reply += "\n\n" + advice("symptom_followup_ask", record["language"])
@@ -969,6 +1012,27 @@ class ConversationService:
         return self.store.load(patient_id)
 
     def _flag_followup_turn(self, patient_id, text, message_id, channel, on_update):
+        record = self.store.load(patient_id)
+        if self._natural_mode(record):
+            # Natural mode: the details go on the alert, then Sarah answers in her own words (no canned
+            # "Thank you, those details will help..." followed by a formal next question).
+            pending = record["conversation"]["pending_flag_followup"]
+
+            def attach(record):
+                convo = record["conversation"]
+                convo.pop("pending_flag_followup", None)
+                for flag in record["flags"]:
+                    if flag["id"] == pending["flag_id"]:
+                        flag.setdefault("details", []).append({"text": text, "time": now_iso(), "message_id": message_id})
+                convo["symptom_result"] = ("they just added details about the problem you ALREADY sent to their pharmacist "
+                                           "as urgent (the details are on it now). Say 'got it' in a few casual words, "
+                                           "don't repeat the 911 advice or the 'I've sent it' line, don't ask about that "
+                                           "problem again, then carry on naturally.")
+            self.store.update(patient_id, attach)
+            layer1 = check_message(text, extra_words=record.get("custom_flag_words", []))
+            return self._natural_turn(patient_id, text, layer1, message_id, channel, on_update,
+                                      followup_flag_id=pending["flag_id"])
+
         def change(record):
             convo = record["conversation"]
             pending = convo.pop("pending_flag_followup")

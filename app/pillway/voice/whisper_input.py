@@ -8,21 +8,28 @@ primed with the words this app expects (medications, symptoms) so they come out 
 How it works (plain words):
 1. The microphone streams audio in 0.1-second blocks; each block's loudness feeds the meter.
 2. A simple voice detector notices when you START talking (louder than the room's
-   background noise) and when you STOP (about 0.8 s of quiet).
-3. That whole sentence is handed to Whisper in a background thread; the text comes back
-   as a "final" event, exactly like the other engines, so the rest of the app is unchanged.
+   background noise) and when you STOP (end_of_speech_seconds of quiet, 0.5 s by default).
+3. SPEED: as soon as you go quiet for 0.2 s, Whisper starts writing down what you said
+   in the background ("early guess"). If you stay quiet, the text is ready the moment the
+   pause counts as the end, so Sarah gets it almost instantly. If you start talking again,
+   the early guess is thrown away and the whole sentence is written down at the end.
+4. The text comes back as a "final" event, exactly like the other engines, so the rest of
+   the app is unchanged.
 The model (about 140 MB for "base") downloads once into the app's data folder.
 """
 
+import os
 import queue
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from .speech_input import MIC_BLOCKED_HINT, audio_level
 
 RATE = 16000
 BLOCK = 1600                       # 0.1 s
-END_SILENCE = 0.6                  # seconds of quiet that end a sentence (shorter = Sarah answers sooner)
+END_SILENCE = 0.5                  # seconds of quiet that end a sentence (settings: end_of_speech_seconds)
+EARLY_SILENCE = 0.2                # seconds of quiet before the "early guess" transcription starts
 MAX_UTTERANCE = 20.0               # seconds; longer speech is cut and sent in pieces
 PRE_ROLL = 3                       # blocks kept from just before speech started
 
@@ -67,7 +74,9 @@ def load_model(model_root, events=None):
             downloaded = any(folder.glob(f"*{size}*"))
             events.put(("status", "Getting speech recognition ready…" if downloaded else
                         f"Downloading the speech model (one time only, '{size}'). This can take a few minutes…"))
-        _model["instance"] = WhisperModel(size, device="cpu", compute_type="int8", download_root=str(folder))
+        threads = max(1, min(8, os.cpu_count() or 4))   # use the computer's cores: faster writing-down
+        _model["instance"] = WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=threads,
+                                          download_root=str(folder))
         _model["size"] = size
         return _model["instance"]
 
@@ -89,7 +98,7 @@ def transcribe(model, raw, lang):
     segments, _info = model.transcribe(
         audio, language="fr" if lang == "fr" else "en", beam_size=1, vad_filter=False,
         condition_on_previous_text=False, initial_prompt=PROMPT.get(lang, PROMPT["en"]),
-        no_speech_threshold=0.6, temperature=0.0)
+        no_speech_threshold=0.6, temperature=0.0, without_timestamps=True)
     parts = [seg.text.strip() for seg in segments if getattr(seg, "no_speech_prob", 0) < 0.6]
     text = " ".join(part for part in parts if part).strip()
     return "" if text.lower().strip(" .!") in {h.strip(" .!") for h in HALLUCINATIONS} else text
@@ -98,7 +107,10 @@ def transcribe(model, raw, lang):
 class Segmenter:
     """Finds the start and end of each spoken sentence from block loudness (no extra libraries)."""
 
-    def __init__(self):
+    def __init__(self, end_silence=None):
+        self.end_silence = end_silence or END_SILENCE
+        self.pause = 0          # counts pauses; an early guess is only valid for the pause it was made in
+        self.early_ready = False
         self.noise = 0.01
         self.speaking = False
         self.quiet_blocks = 0
@@ -120,14 +132,29 @@ class Segmenter:
         self.buffer.append(raw)
         if level >= threshold:
             self.loud_blocks += 1
-        self.quiet_blocks = self.quiet_blocks + 1 if level < threshold * 0.8 else 0
+        if level < threshold * 0.8:
+            self.quiet_blocks += 1
+        else:
+            if self.quiet_blocks:
+                self.pause += 1   # talking again: any early guess from that pause is out of date
+            self.quiet_blocks = 0
+        quiet = self.quiet_blocks * BLOCK / RATE
+        if self.loud_blocks >= 3 and abs(quiet - EARLY_SILENCE) < BLOCK / RATE / 2:
+            self.early_ready = True
         too_long = len(self.buffer) * BLOCK / RATE >= MAX_UTTERANCE
-        if self.quiet_blocks * BLOCK / RATE >= END_SILENCE or too_long:
+        if quiet >= self.end_silence - 1e-9 or too_long:
             audio, self.buffer, self.history = b"".join(self.buffer), [], []
             spoken = self.loud_blocks
             self.speaking, self.quiet_blocks, self.loud_blocks = False, 0, 0
             return audio if spoken >= 3 else None              # ignore clicks and coughs (< 0.3 s)
         return None
+
+    def early_audio(self):
+        """The sentence so far, once per pause, when the patient has just gone quiet (else None)."""
+        if not self.early_ready:
+            return None
+        self.early_ready = False
+        return b"".join(self.buffer)
 
     def flush(self):
         """Stop pressed mid-sentence: hand over what was said so far (BUG FIX: it was thrown away)."""
@@ -136,6 +163,8 @@ class Segmenter:
         return audio if was_speaking and spoken >= 2 and audio else None
 
     def reset(self):
+        self.early_ready = False
+        self.pause += 1
         self.speaking, self.quiet_blocks, self.loud_blocks, self.buffer, self.history = False, 0, 0, [], []
 
 
@@ -150,7 +179,11 @@ def run(listener, model=None):
     lang = getattr(listener, "language", "en")
     blocks = queue.Queue(maxsize=200)
     sentences = queue.Queue()
-    segmenter = Segmenter()
+    from config import get_settings
+    segmenter = Segmenter(getattr(get_settings().call, "end_of_speech_seconds", END_SILENCE))
+    # one Whisper job at a time (they share the CPU); early guesses and full sentences queue here
+    whisper = ThreadPoolExecutor(max_workers=1)
+    early = {"pause": None, "job": None}
     silent = {"blocks": 0, "warned": False}
 
     def on_audio(indata, _frames, _time, _status):
@@ -166,14 +199,17 @@ def run(listener, model=None):
         # keeps going after Stop until every captured sentence has been transcribed
         while not (capture_done.is_set() and sentences.empty()):
             try:
-                audio = sentences.get(timeout=0.2)
+                audio, job = sentences.get(timeout=0.2)
             except queue.Empty:
                 continue
             try:
                 began = time.monotonic()
-                text = transcribe(model, audio, lang)
+                if job is None:
+                    job = whisper.submit(transcribe, model, audio, lang)
+                text = job.result()
                 from .. import debug_log
-                debug_log.log("speech", "transcribed", seconds=round(time.monotonic() - began, 2),
+                debug_log.log("speech", "transcribed", wait_after_pause=round(time.monotonic() - began, 2),
+                              early_guess=job is not None and job is early.get("used"),
                               audio_seconds=round(len(audio) / 2 / RATE, 1))
             except Exception as error:
                 events.put(("error", f"Speech recognition failed: {type(error).__name__}: {error}"))
@@ -206,18 +242,26 @@ def run(listener, model=None):
                 silent["warned"] = True
                 events.put(("status", MIC_BLOCKED_HINT))
             if listener.transcribe:
+                pause_before = segmenter.pause
                 finished = segmenter.feed(raw, level)
+                guess = segmenter.early_audio()
+                if guess:   # just went quiet: start writing it down now, in case this is the end
+                    early.update(pause=segmenter.pause, job=whisper.submit(transcribe, model, guess, lang))
                 if finished:
-                    sentences.put(finished)
+                    # the early guess counts only if they did not talk again since it was made
+                    job = early["job"] if early["pause"] == pause_before else None
+                    early["used"] = job
+                    early.update(pause=None, job=None)
+                    sentences.put((finished, job))
         while listener.transcribe and not muted.is_set() and not blocks.empty():  # audio still in the pipe
             raw = blocks.get_nowait()
             finished = segmenter.feed(raw, audio_level(raw))
             if finished:
-                sentences.put(finished)
+                sentences.put((finished, None))
         if listener.transcribe and not muted.is_set():
             last = segmenter.flush()
             if last:
-                sentences.put(last)
+                sentences.put((last, None))
     capture_done.set()
     if sentences.qsize() or thread.is_alive():
         events.put(("status", "Finishing…"))

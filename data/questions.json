@@ -63,8 +63,8 @@
       "id": "feet",
       "topic": "feet",
       "care_plan_section": "exercise",
-      "en": "Have you looked at your feet lately and noticed any sores, cuts, blisters, numbness or tingling?",
-      "fr": "Avez-vous regardé vos pieds récemment et remarqué des plaies, des coupures, des ampoules, de l'engourdissement ou des picotements?",
+      "en": "Have you had a look at your feet lately? Like any little cuts, sores or blisters, or spots that feel numb or tingly.",
+      "fr": "Avez-vous jeté un œil à vos pieds dernièrement? Par exemple de petites coupures, des plaies ou des ampoules, ou des endroits engourdis ou qui picotent.",
       "quick_en": [
         "My feet look fine",
         "I noticed something",
