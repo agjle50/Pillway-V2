@@ -22,6 +22,26 @@
       "you"
     ]
   },
+  "whisper_suspicious": {
+    "_about": "Stock phrases Whisper sometimes INVENTS from a short or unclear answer (e.g. 'yes yes' came out as 'Thank you very much.'). They are listened to a second time and only kept if the second listen agrees.",
+    "phrases": [
+      "thank you very much",
+      "thank you so much",
+      "thank you",
+      "thanks",
+      "thanks for watching",
+      "thank you for watching",
+      "please subscribe",
+      "see you next time",
+      "bye bye",
+      "i'm sorry",
+      "okay",
+      "oh",
+      "so",
+      "merci beaucoup",
+      "merci d'avoir regardé"
+    ]
+  },
   "call_fillers": {
     "_about": "What Sarah says on a call when a reply is unusually slow (after [call] filler_after_seconds). She uses them in turn.",
     "en": [

@@ -128,7 +128,9 @@ class SpeechInputTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             listener = LocalSpeechInput(Path(directory), events)
-            with patch("pillway.voice.speech_input.ensure_model", return_value=Path(directory)), patch.dict(
+            # this test is about the Vosk engine: never let it reach Whisper (which would download a model)
+            with patch("pillway.voice.whisper_input.available", return_value=False), \
+                    patch("pillway.voice.speech_input.ensure_model", return_value=Path(directory)), patch.dict(
                 "sys.modules",
                 {"sounddevice": fake_sounddevice, "vosk": fake_vosk},
             ):
@@ -174,7 +176,9 @@ class SpeechInputTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             listener = LocalSpeechInput(Path(directory), events)
-            with patch("pillway.voice.speech_input.ensure_model", return_value=Path(directory)), patch.dict(
+            # this test is about the Vosk engine: never let it reach Whisper (which would download a model)
+            with patch("pillway.voice.whisper_input.available", return_value=False), \
+                    patch("pillway.voice.speech_input.ensure_model", return_value=Path(directory)), patch.dict(
                 "sys.modules",
                 {"sounddevice": fake_sounddevice, "vosk": fake_vosk},
             ):

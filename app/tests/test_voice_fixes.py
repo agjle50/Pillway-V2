@@ -86,7 +86,10 @@ class SpeechFallbackTests(unittest.TestCase):
         events = queue.Queue()
         listener = speech_input.LocalSpeechInput("/nowhere", events, transcribe=True)
         used = []
+        from pillway.voice import whisper_input
+        # about the Vosk -> Windows step: never let it reach Whisper (which would download a model)
         with patch.dict(sys.modules, {"vosk": None}), \
+                patch.object(whisper_input, "available", return_value=False), \
                 patch.object(speech_input.LocalSpeechInput, "_engine", return_value="auto"), \
                 patch.object(windows_speech, "available", return_value=True), \
                 patch.object(windows_speech, "run", side_effect=lambda l: used.append(l)):

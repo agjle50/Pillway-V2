@@ -15,6 +15,7 @@ from config import get_settings
 from ... import debug_log
 from ...storage.paths import data_folder
 from ...voice.speech_input import LocalSpeechInput, resolve_input_device
+from ...voice.whisper_input import last_sarah_line
 from ...voice.tts import speak
 from ..theme import NAVY, RED, TEXT_DARK, TEXT_MUTED, WHITE
 
@@ -179,6 +180,7 @@ class ChatActionsMixin:
         )
         self.voice_listener.language = self.lang
         self.voice_listener.extra_words = [m.get("name", "") for m in (getattr(self, "record", None) or {}).get("medications", [])]
+        self.voice_listener.context = last_sarah_line(getattr(self, "record", None))
         if not voice_typing_may_listen(self):
             self.voice_listener.set_muted(True)
         self.voice_typing_active = True
