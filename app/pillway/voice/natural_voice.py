@@ -89,7 +89,7 @@ def sentences(text):
     text = text.strip()
     if not text:
         return []
-    if len(text) <= ONE_PIECE:
+    if len(text) <= int(getattr(get_settings().call, "natural_voice_one_piece_chars", ONE_PIECE)):
         return [text]
     parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", text) if p.strip()]
     first = parts[0]

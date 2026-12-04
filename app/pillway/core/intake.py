@@ -19,37 +19,19 @@ It also sits in the Tasks tab as "Complete your health questionnaire" until it's
 """
 
 from ..storage.patient_store import now_iso
+from .content import load as _load_content
 
 VERSION = 1
 
 # Pillway's intake sheet (id: English text). The screen shows these; ids match the sheet.
-SHEET = {
-    1: "If you are comfortable discussing your weight and weight-related concerns, please indicate "
-       "your weight and height below.",
-    2: "Weight",
-    3: "Height",
-    4: "Do you regularly check your blood pressure?",
-    5: "If yes, add your average blood pressure",
-    7: "Do you use tobacco products?",
-    8: "If yes, select the statement that best describes you",
-    17: "Average systolic blood pressure",
-    18: "Average diastolic blood pressure",
-}
+_WORDS = _load_content("word_lists")["intake"]   # data/word_lists.json
+SHEET = {int(k): v for k, v in _WORDS['sheet'].items()}
 
 # Pillway's program starts with diabetes and hypertension (the challenge brief). The intake asks
 # which of them the patient is managing, so Sarah's questions and the care plan fit them.
-CONDITIONS = {
-    "type2": ("Type 2 diabetes", "Diabète de type 2"),
-    "gestational": ("Gestational diabetes", "Diabète gestationnel"),
-    "hypertension": ("High blood pressure", "Hypertension artérielle"),
-    "unsure": ("Not sure", "Je ne sais pas"),
-}
+CONDITIONS = {k: tuple(v) for k, v in _WORDS['conditions'].items()}
 
-READINESS = {
-    "not_considering": "I am not considering quitting smoking at this time",
-    "thinking": "I am thinking about making changes but not ready to quit smoking at this time",
-    "ready": "I am motivated and ready to quit smoking",
-}
+READINESS = dict(_WORDS['readiness'])
 
 LIMITS = {"weight_kg": (25, 350), "height_cm": (100, 250), "systolic": (70, 260), "diastolic": (40, 160)}
 LB_PER_KG = 2.20462
@@ -334,9 +316,7 @@ def for_ai(record):
             ("known", "not_shared", "unknown", "areas_to_explore", "ai_suggestions")}
 
 
-AREA_QUESTIONS = (("blood pressure", ("blood_pressure",)), ("weight", ("diet", "activity")),
-                  ("eating", ("diet", "activity")), ("smoking", ("smoking",)), ("low weight", ("diet",)),
-                  ("blood sugar", ("blood_sugar", "feet", "eyes")), ("side effects", ("changes",)))
+AREA_QUESTIONS = tuple((word, tuple(ids)) for word, ids in _WORDS['area_questions'])
 
 
 def priority_questions(record):

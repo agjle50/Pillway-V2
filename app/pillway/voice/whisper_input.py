@@ -177,10 +177,17 @@ def last_sarah_line(record):
     return ""
 
 
+def _tail(context):
+    """The end of Sarah's last line, as much as [call] whisper_question_chars allows."""
+    from config import get_settings
+    chars = int(getattr(get_settings().call, "whisper_question_chars", 220))
+    return " ".join((context or "").split())[-chars:] if chars > 0 else ""
+
+
 def with_context(prompt, context, lang="en"):
     """The hint words + what Sarah just asked. Whisper reads this as "the conversation so far", so a
     short "yes yes" after "Did you take your Metformin?" is heard as an answer, not a stock phrase."""
-    context = " ".join((context or "").split())[-220:]       # Whisper only reads ~200 words back
+    context = _tail(context)                               # Whisper only reads ~200 words back
     return (prompt or hints(lang)) + (" " + context if context else "")
 
 
@@ -197,7 +204,8 @@ def _decode(model, audio, lang, prompt, beam, temperature):
     for seg in segments:
         # silence only when Whisper thinks "no speech" AND is unsure of the words (BUG FIX: a short
         # "yes" often gets a high no-speech score on its own, and was thrown away)
-        silent = getattr(seg, "no_speech_prob", 0) >= threshold and getattr(seg, "avg_logprob", 0) < -0.7
+        silent = getattr(seg, "no_speech_prob", 0) >= threshold and \
+            getattr(seg, "avg_logprob", 0) < float(getattr(call, "whisper_silence_unsure_below", -0.7))
         if seg.text.strip() and not silent:
             kept.append(seg.text.strip())
             sure.append(getattr(seg, "avg_logprob", 0.0))
@@ -224,8 +232,8 @@ def transcribe(model, raw, lang, prompt=None, beam=None, context=""):
     stock = clean(text) in _suspicious()
     unsure = sure < float(getattr(call, "whisper_unsure_below", -0.8))
     if text and (stock or unsure) and getattr(call, "whisper_double_check", True) and beam > 1:
-        again, sure_again = _decode(model, audio, lang, " ".join((context or "").split())[-220:] or None,
-                                    max(beam, 5), 0.0)
+        again, sure_again = _decode(model, audio, lang, _tail(context) or None,
+                                    max(beam, int(getattr(call, "whisper_double_check_beam", 5))), 0.0)
         from .. import debug_log
         debug_log.log("speech", "double-checked", first=debug_log.snippet(text), second=debug_log.snippet(again),
                       why="stock phrase" if stock else "unsure")
@@ -269,8 +277,10 @@ class Segmenter:
             self.noise_ratio = float(getattr(call, "speech_noise_ratio", 2.0))
             self.min_level = float(getattr(call, "speech_min_level", 0.015))
             window = float(getattr(call, "noise_window_seconds", 6.0))
+            self.percentile = int(getattr(call, "noise_percentile", 10))
+            self.quiet_ratio = float(getattr(call, "speech_end_quiet_ratio", 0.8))
         except Exception:
-            self.noise_ratio, self.min_level, window = 2.0, 0.015, 6.0
+            self.noise_ratio, self.min_level, window, self.percentile, self.quiet_ratio = 2.0, 0.015, 6.0, 10, 0.8
         # the room's own loudness = the quietest moments of the last few seconds (always kept up to
         # date, even while someone talks, so a noisy room can never leave it "listening" forever)
         self.levels = deque(maxlen=max(10, round(window * RATE / BLOCK)))
@@ -290,7 +300,7 @@ class Segmenter:
         # Whisper's own silence filter throws away anything that wasn't really speech.
         self.levels.append(level)
         ordered = sorted(self.levels)
-        self.noise = ordered[len(ordered) // 10]            # 10th percentile = the room's background
+        self.noise = ordered[len(ordered) * self.percentile // 100]   # the room's background
         threshold = max(self.min_level, self.noise * self.noise_ratio) / self.sensitivity
         if not self.speaking:
             self.history = (self.history + [raw])[-self.pre_roll:]
@@ -301,7 +311,7 @@ class Segmenter:
         self.buffer.append(raw)
         if level >= threshold:
             self.loud_blocks += 1
-        if level < threshold * 0.8:
+        if level < threshold * self.quiet_ratio:
             self.quiet_blocks += 1
         else:
             if self.quiet_blocks:

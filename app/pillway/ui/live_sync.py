@@ -13,13 +13,22 @@ import threading
 POLL_MS = 700
 
 
+def _poll_ms():
+    """[ui] live_refresh_seconds in settings.toml."""
+    try:
+        from config import get_settings
+        return max(200, round(float(get_settings().ui.live_refresh_seconds) * 1000))
+    except Exception:
+        return POLL_MS
+
+
 class LiveSyncMixin:
     def start_live_sync(self):
         self._last_stamp = None
         self._background_done = False
         self._background_errors = []
         self._pending_session_ends = {}
-        self.after(POLL_MS, self._poll_changes)
+        self.after(_poll_ms(), self._poll_changes)
 
     def refresh_record(self):
         """Load the latest copy of the patient shown on the patient side."""
@@ -45,7 +54,7 @@ class LiveSyncMixin:
                 if not first and not self._user_is_typing_elsewhere():
                     self.render()
         finally:
-            self.after(POLL_MS, self._poll_changes)
+            self.after(_poll_ms(), self._poll_changes)
 
     def end_session_when_idle(self, patient_id, session_id, duration_s=None):
         if patient_id in self.service.busy:

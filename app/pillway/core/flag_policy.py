@@ -19,6 +19,7 @@ Called by: core/conversation_service.py for every patient message.
 import re
 
 from .content import load
+from .content import load as _load_content
 
 DEFAULTS = {
     "emergency_topics": ["chest pain", "signs of stroke", "seizure", "severe allergic reaction",
@@ -42,9 +43,8 @@ NEGATION = re.compile(r"(?:\b(?:not|no|never|nothing)\s+(?:(?:any|that|so|too|ve
                       r"|n't\s+(?:feel|feels|seem|seems|look|looks|get|getting|think it's)\s+(?:any\s+)?"
                       r"|\bpas\s+(?:si\s+|très\s+|trop\s+)?)$")
 DURATION = re.compile(r"^(?:for|since|all|a few|depuis)\b")
-NUMBER_WORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
-                "eight": 8, "nine": 9, "ten": 10, "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5,
-                "sept": 7, "huit": 8, "neuf": 9, "dix": 10}
+_WORDS = _load_content("word_lists")["flag_policy"]   # data/word_lists.json
+NUMBER_WORDS = dict(_WORDS['number_words'])
 
 
 def policy_lists():

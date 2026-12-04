@@ -18,6 +18,14 @@ from config import get_settings
 FRAME_MS = 16
 
 
+def _frame():
+    """[ui] animation_frame_ms in settings.toml."""
+    try:
+        return max(8, int(get_settings().ui.animation_frame_ms))
+    except Exception:
+        return FRAME_MS
+
+
 def ease_out(p):
     """Fast at first, then settles gently (cubic)."""
     return 1 - (1 - p) ** 3
@@ -43,7 +51,7 @@ class MotionMixin:
         def tick():
             p = (time.monotonic() - start) / duration
             if p < 0:
-                self.after(FRAME_MS, tick)
+                self.after(_frame(), tick)
                 return
             p = min(1.0, p)
             try:
@@ -51,7 +59,7 @@ class MotionMixin:
             except tk.TclError:          # the screen was redrawn: these items are gone
                 return
             if p < 1:
-                self.after(FRAME_MS, tick)
+                self.after(_frame(), tick)
             elif done:
                 done()
         tick()
@@ -107,7 +115,7 @@ class MotionMixin:
                 return
             state["at"] += move
             if state["at"] != state["goal"]:
-                state["job"] = self.after(FRAME_MS, step)
+                state["job"] = self.after(_frame(), step)
 
         def aim(goal):
             state["goal"] = goal
@@ -147,7 +155,7 @@ class MotionMixin:
                 canvas._glide = None
                 return
             canvas.yview_moveto((top + gap * min(1.0, 0.28 * ui.animation_speed)) / total)
-            glide["job"] = self.after(FRAME_MS, step)
+            glide["job"] = self.after(_frame(), step)
         if glide["job"] is None:
             step()
 
@@ -195,7 +203,7 @@ class MotionMixin:
         except tk.TclError:              # redrawn: the new dots (if any) were registered again
             self._typing_dots = None
             return
-        self._typing_job = self.after(FRAME_MS * 2, self._typing_tick)
+        self._typing_job = self.after(_frame() * 2, self._typing_tick)
 
     def stop_typing_dots(self):
         self._typing_dots = None

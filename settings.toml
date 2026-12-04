@@ -64,6 +64,11 @@ instructions_folder = "ai_instructions"
 # The words the app uses to hear and understand the patient: Whisper's hint words, noise to ignore,
 # yes / no / "not sure" words, Sarah's "one moment" lines on calls, and keyword patterns.
 keywords_file = "data/keywords.json"
+# Words the app looks for and lines it says WITHOUT the AI (offline demo replies, task times, intake
+# form text, "new medication" phrases, the safety fallback line...), grouped by app part.
+word_lists_file = "data/word_lists.json"
+# Sarah refreshes her short memory of each patient every this many patient messages.
+memory_every_n_messages = 3
 
 # One model per job. Change any one line to switch that job's model.
 #   "deepseek-flash"   fast and cheap: chats, calls, safety checks, memory
@@ -184,6 +189,16 @@ call_notice_seconds = 6
 animations = true
 # 1.0 = normal speed, 2.0 = twice as fast, 0.5 = half speed.
 animation_speed = 1.0
+# Milliseconds between animation frames (16 = about 60 per second; 33 = 30, lighter on old computers).
+animation_frame_ms = 16
+# How often open screens check for changes made elsewhere (e.g. the pharmacist approving a plan).
+live_refresh_seconds = 0.7
+# Roundness of cards and boxes (pixels). Buttons are always fully round pills.
+corner_radius = 14
+# No text anywhere is smaller than this (accessibility).
+min_text_size = 12
+# How smooth rounded corners and icons are drawn (1 = fastest, 4 = crisp, 8 = smoothest).
+shape_smoothness = 4
 # New chat messages slide up and fade in, and the chat glides down to them (instead of jumping).
 # While Sarah writes her reply, "Sarah is responding" shows with three hopping dots.
 chat_message_animation = true
@@ -202,6 +217,8 @@ smooth_scrolling = true
 default_language = "en"
 # Show the "Read aloud" button on Sarah's messages.
 read_aloud = true
+# The most tasks on the patient's daily task list.
+max_daily_tasks = 6
 # Show the microphone button in the chat.
 voice_input = true
 # Text size: 1.0 = normal, 1.3 = 30% bigger. Between 0.8 and 1.6.
@@ -262,6 +279,17 @@ whisper_double_check = true
 whisper_unsure_below = -0.8
 # CPU threads for the quick live-words model, so it never slows the real transcription down.
 whisper_preview_cpu_threads = 2
+# How wide the second listen searches (higher = more careful, a little slower).
+whisper_double_check_beam = 5
+# A piece Whisper calls "silence" is only thrown away if its confidence is below this (closer to 0 =
+# throws away more). Short real words like "yes" sit above it.
+whisper_silence_unsure_below = -0.7
+# How much of Sarah's last line (characters) Whisper is given as context. 0 = none.
+whisper_question_chars = 220
+# The room's background = its quietest this-many percent of moments (lower = assumes a quieter room).
+noise_percentile = 10
+# A sentence ends when the sound drops below this share of the speech level for end_of_speech_seconds.
+speech_end_quiet_ratio = 0.8
 # The hint words Whisper gets and the noise it should ignore: data/keywords.json.
 # true = English calls use Whisper's English-only model ("base.en"): more accurate English at the
 # same speed. French always uses the bilingual model. Both are kept loaded, so EN/FR switching is instant.
@@ -368,6 +396,10 @@ silence_notice_seconds = 8.0
 # Space between words in the call captions, as a share of the text size (0.3 = a normal space;
 # raise it if words look squashed together).
 caption_word_gap = 0.3
+# Bars in the moving equalizer on the call screen.
+equalizer_bars = 9
+# The natural (Microsoft) voice reads a reply in one piece up to this many characters.
+natural_voice_one_piece_chars = 3000
 # How long the microphone stays closed after Sarah stops talking, so she never hears her own voice
 # (raise it if Sarah answers herself through loud speakers).
 echo_tail_seconds = 0.8

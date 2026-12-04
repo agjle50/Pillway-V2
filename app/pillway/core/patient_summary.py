@@ -11,16 +11,13 @@ from .answer_parsing import bp_reading, has_phrase
 from .content import advice
 from .safety_rules import check_message
 from .text_normalize import normalize, words
+from .content import load as _load_content
 
-NEW_MEDICATION = ("new pill", "new pills", "new medication", "new medicine", "new prescription", "started me on",
-                  "started taking", "put me on", "new drug", "nouveau médicament", "nouvelle pilule")
+_WORDS = _load_content("word_lists")["patient_summary"]   # data/word_lists.json
+NEW_MEDICATION = tuple(_WORDS['new_medication'])
 CONDITION = re.compile(r"\b(?:diagnosed with|told me i have|found out i have|diagnostiqué(?:e)? (?:avec|d'un|d'une))\s+([\w\s'-]{3,40})", re.I)
-LIFESTYLE = {"stopped smoking": "stopped smoking", "quit smoking": "stopped smoking",
-             "started walking": "started walking", "new diet": "started a new diet", "joined a gym": "joined a gym",
-             "arrêté de fumer": "stopped smoking"}
-SYMPTOM_WORDS = {"dizzy": "dizziness", "dizziness": "dizziness", "lightheaded": "lightheadedness",
-                 "cough": "cough", "headache": "headache", "tired": "tiredness", "nauseous": "nausea",
-                 "étourdi": "dizziness", "étourdie": "dizziness", "étourdissements": "dizziness"}
+LIFESTYLE = dict(_WORDS['lifestyle'])
+SYMPTOM_WORDS = dict(_WORDS['symptom_words'])
 
 
 def _join(items, lang):

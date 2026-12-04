@@ -27,9 +27,11 @@ from ..storage import audit_log
 from ..storage.edit_history import last_undoable, record_edit
 from ..storage.patient_store import now_iso
 from .content import load
+from .content import load as _load_content
 
 BLANK = "_____"
-FOOT_WORDS = ("foot", "feet", "toe", "heel", "pied", "orteil", "talon")
+_WORDS = _load_content("word_lists")["care_plan"]   # data/word_lists.json
+FOOT_WORDS = tuple(_WORDS['foot_words'])
 
 
 # ---- 1 + 2: what is relevant for THIS patient, and the starting values ---------------------
