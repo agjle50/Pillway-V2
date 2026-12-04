@@ -82,7 +82,7 @@ class PharmacistDashboardMixin:
             self.c.create_text(tx + self.S(22), y + self.S(70), text=label, anchor="w", fill=TEXT_DARK,
                                font=self.font(13), width=width - self.S(34))
         self.c.create_text(x2, y + self.S(104), text="Hours saved is an estimate: 100 plans × 6 follow-ups × 10–15 min "
-                           "(set in pillway_config.toml).", anchor="e", fill=TEXT_MUTED, font=self.font(9))
+                           "(set in settings.toml).", anchor="e", fill=TEXT_MUTED, font=self.font(9))
         return y + self.S(110)
 
     def _draw_filter_bar(self, x1, y, x2):

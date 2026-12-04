@@ -57,7 +57,7 @@ Useful options (add them after `python Pillway.py`):
 | `--check-config` | Shows your settings and warns about anything unsafe. |
 | `--show-ai-payload` | Shows **exactly** what the AI company would receive (for the judges' privacy question). |
 | `--check-ai` | **AI not working on your computer?** Lists every API key found (last 4 characters only), which one is used, runs a live test and says how to fix it. |
-| `--debug` | Prints **admin debug lines** in the terminal: when the microphone turns on/off and why, what was heard (used or ignored), Sarah's voice starting/stopping, AI reply times, the questionnaire. On by default (`debug_logs` under `[dev]` in `pillway_config.toml`). |
+| `--debug` | Prints **admin debug lines** in the terminal: when the microphone turns on/off and why, what was heard (used or ignored), Sarah's voice starting/stopping, AI reply times, the questionnaire. On by default (`debug_logs` under `[dev]` in `settings.toml`). |
 
 ## Add your API key
 
@@ -66,26 +66,26 @@ for the care plan). You need a DeepSeek API key from <https://platform.deepseek.
 with `sk-`). DeepSeek is pay-as-you-go: top up a small balance first. A whole stage run costs well under
 about 4 US cents at peak prices, half that off-peak (`python Pillway.py --check-config` prints an estimate). Nothing extra to install.
 
-**Switching company is one line** in `pillway_config.toml`: `provider = "deepseek"` or
+**Switching company is one line** in `settings.toml`: `provider = "deepseek"` or
 `provider = "gemini"` (then use a Gemini key starting with `AIza` and run `python -m pip install google-genai`).
 Models that belong to the other company are swapped for that company's usual ones automatically.
 
 **Easiest:** start the app (`python Pillway.py`, without `--demo`), go to **Settings → AI connection**,
 paste the key and press **Save and connect**. It tests the connection for you.
 
-**Or by hand:**
-1. Copy `pillway_config.local.example.toml` and name the copy `pillway_config.local.toml`.
-2. Open it and paste your key between the quotes: `api_key = "sk-..."`
-3. Run `python Pillway.py --check-config` to confirm.
+**Or by hand:** open **`API_KEY.txt`** in the project folder (the app creates it the first time it
+starts), paste your key on the empty line under the notes, save, and restart. Check it with
+`python Pillway.py --check-ai`.
 
-`pillway_config.local.toml` is in `.gitignore`, so the key never goes to GitHub. (You can also set
-the environment variable `DEEPSEEK_API_KEY`, or copy `.env.example` to `.env`.)
+`API_KEY.txt` is in `.gitignore`, so the key never goes to GitHub. (Older ways still work: the
+environment variable `DEEPSEEK_API_KEY`, a `.env` file, or `pillway_config.local.toml`. If the app
+finds a key in an old `pillway_config.local.toml`, it copies it into `API_KEY.txt` for you.)
 **Never** start the app with `--demo` if you want the real AI: that forces scripted replies.
 
 ### Use a different AI service
 
 DeepSeek is the default, but **any service that speaks the OpenAI API format** works: OpenAI, Groq,
-Mistral, OpenRouter, Together, or a free local model with Ollama / LM Studio. In `pillway_config.toml`:
+Mistral, OpenRouter, Together, or a free local model with Ollama / LM Studio. In `settings.toml`:
 
 ```toml
 [ai]
@@ -166,7 +166,7 @@ Rehearse with `python Pillway.py --rehearse` (3 times in demo mode, 3 times with
 
 ## Common settings
 
-Everything lives in **`pillway_config.toml`** (heavily commented). Save, then restart the app.
+Everything lives in **`settings.toml`** (heavily commented). Save, then restart the app.
 
 | I want to… | Edit this line |
 |---|---|
@@ -189,12 +189,12 @@ Everything lives in **`pillway_config.toml`** (heavily commented). Save, then re
 
 | Problem | Fix |
 |---|---|
-| **"API key not found"** / always demo mode | Check `pillway_config.local.toml` exists (no `.example` in the name) and `python Pillway.py --check-config`. A DeepSeek key starts with `sk-`; a Gemini key (`AIza...`) won't work while `provider = "deepseek"` (the app says so). |
+| **"API key not found"** / always demo mode | Open `API_KEY.txt` and check your key is on its own line (not after a `#`), then run `python Pillway.py --check-ai`. A DeepSeek key starts with `sk-`; a Gemini key (`AIza...`) won't work while `provider = "deepseek"` (the app says so). |
 | **AI works for teammates but not for me / "wrong API key"** | Run `python Pillway.py --check-ai`. It shows every key on your computer and which one is used. The key saved in **Settings → AI connection** always wins; old keys in your computer's settings (`DEEPSEEK_API_KEY`) or `.env` are ignored and listed so you can delete them. |
 | **"402 ... no balance left"** | Your DeepSeek account is empty: top up at platform.deepseek.com. The app keeps working with the scripted backup replies meanwhile. |
 | **Voice not working (read-aloud or microphone)** | First run **`python Pillway.py --check-voice`**. It speaks a test sentence, listens for 4 seconds, and prints **PROBLEM** lines with the fix for each one. |
 | **Microphone hears nothing** | Windows: **Settings → Privacy & security → Microphone** → turn on *Microphone access* **and** *Let desktop apps access your microphone*, then restart VS Code. Mac: **System Settings → Privacy & Security → Microphone** → allow Terminal / VS Code. |
-| **Speech-to-text never types anything** | The first use downloads a ~40 MB offline model (needs internet once; do it before the venue). On Windows, if that can't work, the app switches to Windows' built-in speech recognition automatically (`speech_to_text_engine = "auto"` in `pillway_config.toml`; set `"windows"` to force it). You can always tap **Switch to chat**. |
+| **Speech-to-text never types anything** | The first use downloads a ~40 MB offline model (needs internet once; do it before the venue). On Windows, if that can't work, the app switches to Windows' built-in speech recognition automatically (`speech_to_text_engine = "auto"` in `settings.toml`; set `"windows"` to force it). You can always tap **Switch to chat**. |
 | **Sarah's voice changes during a call** | Fixed: one voice is chosen when the call starts and kept for the whole call. The terminal shows `Sarah's voice for this call: deepseek` once, and `spoke with deepseek` for every line. |
 | **Something is flagged too easily / not enough** | Edit `flag_policy` at the bottom of `data/buzzwords.json`: emergency topics (911), what is flagged at once, and the words that make a follow-up answer "serious". |
 | **Sarah is slow to start talking on a call** | Use `voice_engine = "deepseek"` (default). Run with the terminal open: `DeepSeek voice starts (after_request=…)` shows the voice delay and `speech transcribed (seconds=…)` the speech-recognition time. If transcription is slow, keep `whisper_model = "base"`. |
@@ -215,9 +215,8 @@ Everything lives in **`pillway_config.toml`** (heavily commented). Save, then re
 
 ```
 Pillway.py                       START HERE: python Pillway.py
-pillway_config.toml              ALL the settings, with notes (quick-start guide at the top)
-pillway_config.local.example.toml   copy to pillway_config.local.toml (never uploaded) and paste your key
-.env.example                     another way to give the key (copy to .env, never uploaded)
+settings.toml                    ALL the settings, with notes (quick-start guide at the top)
+API_KEY.txt                      your AI key, on one line (created on first start; never uploaded)
 ai_instructions/                 HOW SARAH TALKS AND BEHAVES: plain text, see ai_instructions/README.md
 data/                            CONTENT you can edit freely (no code)
   questions.json                   Sarah's check-in questions, in order, EN + FR
@@ -242,7 +241,7 @@ app/                             THE CODE: you don't need to open this to use or
     storage/                         saving patients, audit log, edit history
     ui/                              every screen: patient/, pharmacist/, shell/, components/
     assets/                          logo and fonts
-  config/                          reads pillway_config.toml (schema.py lists every setting and its limits)
+  config/                          reads settings.toml (schema.py lists every setting and its limits)
   tests/                           run before every demo: python -m unittest discover -s app/tests -t app
   tools/generate_french_review.py  rebuilds app/docs/french_review.md
   docs/                            challenge PDFs, Pillway's sample care plan, design inspiration
@@ -295,7 +294,7 @@ app/                             THE CODE: you don't need to open this to use or
 **Change Sarah's instructions**: edit the plain-text files in `ai_instructions/` (see `ai_instructions/README.md`: rules, conversation, safety check, care plan, memory…). No code needed.
 The hard safety rules are ALSO enforced in code, so a prompt edit can't remove them.
 
-**Change a colour**: brand colours are in `[branding]` of `pillway_config.toml`; others in `app/pillway/ui/theme.py`.
+**Change a colour**: brand colours are in `[branding]` of `settings.toml`; others in `app/pillway/ui/theme.py`.
 
 **Add a made-up patient**: add an entry to `data/seed_patients.json`, then add its id to `visible_patients` in the config.
 
@@ -325,7 +324,7 @@ and the team's original tests (robot, chat history, profiles, speech, app data c
 3. **Commit**: `git add -A && git commit -m "Short description"`
 4. **Push**: `git push -u origin my-change`, then open a **Pull Request** on GitHub.
 5. **Merge conflict?** Git marks the file with `<<<<<<<`. Keep the right lines, delete the markers, `git add` the file, `git commit`. Ask for help if unsure.
-6. **Never commit** `pillway_config.local.toml`, `.env` or anything with a key.
+6. **Never commit** `API_KEY.txt`, `.env` or anything with a key.
 
 ## Glossary
 

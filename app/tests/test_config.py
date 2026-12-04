@@ -11,9 +11,9 @@ FAKE_KEY = "AIza" + "x" * 31 + "ABCD"
 
 
 class ConfigTests(unittest.TestCase):
-    def make_root(self, shared="", local=None, dotenv=None, gitignore="pillway_config.local.toml\n"):
+    def make_root(self, shared="", local=None, dotenv=None, gitignore="API_KEY.txt\npillway_config.local.toml\n"):
         folder = Path(tempfile.mkdtemp())
-        (folder / "pillway_config.toml").write_text(shared, encoding="utf-8")
+        (folder / "settings.toml").write_text(shared, encoding="utf-8")
         if local is not None:
             (folder / "pillway_config.local.toml").write_text(local, encoding="utf-8")
         if dotenv is not None:
@@ -60,6 +60,22 @@ class ConfigTests(unittest.TestCase):
         settings.ai.provider = "deepseek"
         self.assertEqual(model_for("chat", settings.ai), "deepseek-flash")
         self.assertEqual(model_for("care_plan", settings.ai), "deepseek-v4-pro")
+
+    def test_api_key_txt_comes_first_and_old_settings_files_still_work(self):
+        root = self.make_root(local='[ai]\napi_key = "sk-from-old-local-file"\n')
+        (root / "API_KEY.txt").write_text("# paste your key below\n\n  sk-from-key-file  \n", encoding="utf-8")
+        settings = load_settings(root, env={"DEEPSEEK_API_KEY": "sk-from-env"})
+        self.assertEqual((settings.api_key, settings.api_key_source), ("sk-from-key-file", "API_KEY.txt"))
+        old = Path(tempfile.mkdtemp())                          # an older copy: pillway_config.toml only
+        (old / "pillway_config.toml").write_text('[branding]\nassistant_name = "Sam"\n', encoding="utf-8")
+        (old / ".gitignore").write_text("API_KEY.txt\n", encoding="utf-8")
+        self.assertEqual(load_settings(old, env={}).branding.assistant_name, "Sam")
+
+    def test_a_key_in_settings_toml_refuses_to_start(self):
+        root = self.make_root('[ai]\napi_key = "x"\n')
+        with self.assertRaises(ConfigError) as caught:
+            load_settings(root, env={})
+        self.assertIn("API_KEY.txt", str(caught.exception))
 
     def test_no_key_means_empty_key(self):
         settings = load_settings(self.make_root(), env={})

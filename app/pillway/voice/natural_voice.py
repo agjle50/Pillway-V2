@@ -2,7 +2,7 @@
 
 Called by: voice/tts.py (tried first; if anything fails, the computer's own voice is used).
 Why: the voices built into Windows sound robotic. Neural voices have natural rhythm,
-pitch movement and breathing pauses. Tuned (see [call] in pillway_config.toml) to the
+pitch movement and breathing pauses. Tuned (see [call] in settings.toml) to the
 team's reference sample: upbeat, fairly quick, short phrases.
 
 How it works (plain words):

@@ -3,7 +3,8 @@ __pycache__/
 *.pyc
 *.pyo
 
-# Secrets: your personal settings and API key live here. NEVER commit them.
+# Secrets: your API key lives in API_KEY.txt. NEVER commit it.
+API_KEY.txt
 pillway_config.local.toml
 .env
 

@@ -1,5 +1,5 @@
 {
-  "_about": "MADE-UP demo patients. No real patient data. 'maria' is the stage demo patient. Which patients appear is set by [demo] visible_patients in pillway_config.toml.",
+  "_about": "MADE-UP demo patients. No real patient data. 'maria' is the stage demo patient. Which patients appear is set by [demo] visible_patients in settings.toml.",
   "patients": {
     "maria": {
       "profile": {

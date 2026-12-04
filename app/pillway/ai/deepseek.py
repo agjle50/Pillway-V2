@@ -1,6 +1,6 @@
 """Talks to DeepSeek's API (https://api-docs.deepseek.com). Standard library only: nothing to install.
 
-Called by: ai/client.py when `provider = "deepseek"` in pillway_config.toml.
+Called by: ai/client.py when `provider = "deepseek"` in settings.toml.
 It offers the same small interface the Gemini SDK had (`.models.generate_content(...)` returning
 an object with `.text`), so the rest of the app, the tests and the offline fallback don't change.
 

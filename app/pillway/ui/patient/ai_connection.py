@@ -3,7 +3,7 @@
 Called by: PillwayApp.render() for the "AI connection" section (patient and pharmacist).
 - Shows whether Sarah is LIVE (real AI conversation) or in DEMO MODE (scripted backup).
 - The key is typed into a hidden field (shown as dots) and saved ONLY to
-  pillway_config.local.toml, which .gitignore keeps off GitHub. It is never printed or logged.
+  API_KEY.txt, which .gitignore keeps off GitHub. It is never printed or logged.
 - "Test connection" sends one tiny request to check the key works.
 """
 
@@ -11,7 +11,7 @@ import re
 import tkinter as tk
 
 from config import get_settings
-from config.loader import LOCAL_FILE
+from config.loader import KEY_FILE
 
 from ..theme import BORDER, GREEN, GREEN_SOFT, INK, RED, RED_SOFT, TEXT_DARK, TEXT_MUTED, WHITE
 
@@ -25,7 +25,7 @@ KEY_HELP = {"deepseek": ("DeepSeek API key", "Create one at platform.deepseek.co
             "gemini": ("Gemini API key", "Create one at aistudio.google.com/apikey (Get API key). It starts with AIza.",
                        "Gemini API use is free up to Google's limits, then billed by Google."),
             "openai_compatible": ("API key", "The key from your AI service (set its address as base_url in "
-                                  "pillway_config.toml).", "Billing is by your AI service.")}
+                                  "settings.toml).", "Billing is by your AI service.")}
 
 
 def connection_hint(text, model, provider):
@@ -47,19 +47,9 @@ def connection_hint(text, model, provider):
 
 
 def save_key_to_local_file(root, key):
-    """Write api_key into pillway_config.local.toml (creating it if needed), keeping other settings."""
-    path = root / LOCAL_FILE
-    line = f'api_key = "{key}"'
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-    if re.search(r'(?m)^\s*api_key\s*=.*$', text):
-        text = re.sub(r'(?m)^\s*api_key\s*=.*$', line, text, count=1)
-    elif re.search(r"(?m)^\[ai\]\s*$", text):
-        text = re.sub(r"(?m)^\[ai\]\s*$", "[ai]\n" + line, text, count=1)
-    else:
-        text = (text.rstrip() + "\n\n" if text.strip() else
-                "# Your personal settings. This file is in .gitignore: never commit it.\n\n") + "[ai]\n" + line + "\n"
-    path.write_text(text, encoding="utf-8")
-    return path
+    """Write the key into API_KEY.txt (the one file for the key; never uploaded to GitHub)."""
+    from config.loader import write_key_file
+    return write_key_file(root, key)
 
 
 class AIConnectionMixin:
@@ -116,7 +106,7 @@ class AIConnectionMixin:
                                width=int(x2 - x1))
         self.c.create_text(
             x1, by + self.S(112), anchor="nw", width=int(x2 - x1), fill=TEXT_MUTED, font=self.font(12),
-            text=("The key is saved only in pillway_config.local.toml on this computer. That file is never "
+            text=("The key is saved only in API_KEY.txt on this computer. That file is never "
                   "uploaded to GitHub. Never paste your key into chat, email or the shared config file. "
                   + billing))
 
@@ -136,9 +126,9 @@ class AIConnectionMixin:
             self.ai_connection_status = f"✕ Couldn't save the key: {error}"
             self.render()
             return
-        settings.api_key, settings.api_key_source = key, LOCAL_FILE
+        settings.api_key, settings.api_key_source = key, KEY_FILE
         for item in getattr(settings, "api_keys_found", []):
-            item["used"] = item["source"] == LOCAL_FILE
+            item["used"] = item["source"] == KEY_FILE
         settings.ai.demo_mode = False
         self._reconnect_ai()
         self.ai_connection_status = "Saved. Testing the connection…"

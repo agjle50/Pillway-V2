@@ -109,7 +109,7 @@ def check_ai():
     print("Pillway AI check\n" + "=" * 40)
     print(f"Python          : {sys.version.split()[0]}  ({sys.executable})")
     print(f"Pillway folder  : {settings.root}")
-    print(f"AI company      : {name}   (provider = \"{ai.provider}\" in pillway_config.toml)")
+    print(f"AI company      : {name}   (provider = \"{ai.provider}\" in settings.toml)")
     print(f"Chat model      : {model_for('chat', ai)}")
     found = getattr(settings, "api_keys_found", [])
     print("\nAPI keys found on this computer (only the last 4 characters are shown):")
@@ -154,6 +154,8 @@ def run(argv=None):
     """Handle command-line flags. Returns the chosen role, or None if the program should exit."""
     try:
         args = parse_args(argv)
+        from config.loader import ensure_key_file
+        ensure_key_file()        # creates API_KEY.txt (with a note) the first time; moves an old key into it
         settings = get_settings()
     except ConfigError as error:
         print(error)

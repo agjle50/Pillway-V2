@@ -1,6 +1,6 @@
 """Settings package. Use `from config import get_settings` everywhere.
 
-Only code inside this folder reads pillway_config.toml, pillway_config.local.toml or .env.
+Only code inside this folder reads settings.toml, API_KEY.txt or .env.
 """
 
 from .loader import Settings, get_settings, load_settings, set_settings

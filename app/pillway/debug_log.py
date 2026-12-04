@@ -3,7 +3,7 @@
 Called by: the call screen, the speech engines, read-aloud, the AI client and the intake
 questionnaire. It never touches the window, so it is safe from any thread.
 
-Turn it on or off with `debug_logs` under [dev] in pillway_config.toml, or force it on for
+Turn it on or off with `debug_logs` under [dev] in settings.toml, or force it on for
 one run with `python Pillway.py --debug`. Lines look like:
 
     14:02:31.207 [call    ] mic OFF (Sarah is talking)
