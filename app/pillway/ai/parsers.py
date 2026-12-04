@@ -90,6 +90,9 @@ def validate(data, schema_name):
                 raise InvalidAIOutput(f"missing field {field}")
             continue
         value = data[field]
+        if value is None and not required and not (isinstance(kind, tuple) and type(None) in kind):
+            continue    # the AI wrote null for an optional field: same as leaving it out (BUG FIX: the
+                        # whole safety check used to be thrown away for "ask_next": null)
         if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
             raise InvalidAIOutput(f"field {field} has the wrong type")
         if subfields and isinstance(value, list):
@@ -111,7 +114,7 @@ def validate(data, schema_name):
     if schema_name == "translate":
         clean["translations"] = [
             {"id": str(t.get("id", ""))[:40], "text": str(t.get("text", "")).strip()[:2000],
-             "quick": [str(q)[:80] for q in (t.get("quick") or []) if isinstance(q, str)][:6]}
+             "quick": [str(q)[:80] for q in _as_list(t.get("quick")) if isinstance(q, str)][:6]}
             for t in clean["translations"] if isinstance(t, dict) and t.get("id") and t.get("text")][:60]
     if schema_name == "memory":
         clean["memory"] = clean["memory"].strip()[:2000]
@@ -120,6 +123,13 @@ def validate(data, schema_name):
     if schema_name == "summary":
         clean["recap"] = [str(line)[:200] for line in clean["recap"]][:3]
     return clean
+
+
+def _as_list(value):
+    """A list stays a list; one string becomes a one-item list (not one item per letter)."""
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    return value if isinstance(value, list) else []
 
 
 def parse(text, schema_name):

@@ -31,14 +31,18 @@ KEY_HELP = {"deepseek": ("DeepSeek API key", "Create one at platform.deepseek.co
 def connection_hint(text, model, provider):
     """Turn a failed test call into a plain-English reason."""
     low = text.lower()
+    service = {"deepseek": "DeepSeek", "gemini": "Gemini"}.get(provider, "your AI service")
+    if "couldn't reach the ai service" in low and any(h in low for h in ("localhost", "127.0.0.1")):
+        return "the AI program on this computer (e.g. Ollama or LM Studio) isn't running or isn't at that address"
     if "401" in text or "api_key_invalid" in low or "api key not valid" in low:
         return "the key was rejected; check you copied all of it"
     if "402" in text:
-        return "the DeepSeek account has no balance left; top up at platform.deepseek.com"
+        return ("the DeepSeek account has no balance left; top up at platform.deepseek.com" if provider == "deepseek"
+                else f"the {service} account has no credit left")
     if "422" in text or "404" in text or "not_found" in low or "model" in low and "400" in text:
         return f"the model '{model}' isn't available for this key"
     if "403" in text or "permission" in low:
-        return f"this key isn't allowed to use {'DeepSeek' if provider == 'deepseek' else 'Gemini'}"
+        return f"this key isn't allowed to use {service}"
     if "429" in text or "resource_exhausted" in low:
         return "too many requests; wait a minute" + (" or add billing" if provider == "gemini" else "")
     if "connect" in low or "timed out" in low or "reach" in low:
@@ -153,8 +157,7 @@ class AIConnectionMixin:
 
         def work():
             try:
-                client._sdk.models.generate_content(model=model, contents="Reply with OK.",
-                                                    config={"max_output_tokens": 16})
+                client.test_connection()
                 result = (f"✓ Connected. {PROVIDER_NAMES[provider]} ({model}) answered. "
                           "Sarah will now have real conversations.")
             except Exception as error:  # wrong key, no internet, no balance, model not available...

@@ -117,6 +117,8 @@ def check_readings(text, thresholds):
     for found in re.finditer(r"\b(\d{2,3})\s*/\s*(\d{2,3})\b", text):
         bp_spans.append(found.span())
         systolic, diastolic = int(found.group(1)), int(found.group(2))
+        if diastolic == 10 and systolic <= 10:   # "10/10" is a pain score, not a blood pressure
+            continue
         tier = None
         if systolic >= t.bp_systolic_urgent or diastolic >= t.bp_diastolic_urgent:
             tier = 1

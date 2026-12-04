@@ -27,17 +27,22 @@ WHEN_WORDS = (("before breakfast", (7, 30)), ("after breakfast", (8, 30)), ("bre
 
 
 MAX_TASKS = 6
-# one task per topic, so the list stays short and never repeats itself
-TOPICS = {"sugar": r"sugar|glyc", "pressure": r"blood pressure|tension", "walk": r"\bwalk|march|activit",
-          "plate": r"plate|assiette|vegetable|légume", "feet": r"\bfoot|\bfeet|pied", "eye": r"\beye|vue"}
+# one task per topic, so the list stays short and never repeats itself. A topic is what the task
+# DOES (checking your sugar, walking...), not a word it mentions: "Walk after dinner to lower your
+# blood sugar" is a walk, and "Swap sugary drinks for water" is not a sugar check (BUG FIX: both
+# used to be thrown away as repeats of the morning sugar check).
+TOPICS = {"walk": r"\bwalk|\bmarch|activit", "plate": r"plate|assiette|vegetable|légume",
+          "feet": r"\bfoot\b|\bfeet\b|\bpieds?\b", "eye": r"\beyes?\b|\bvue\b",
+          "sugar": r"\b(?:check|test|measure|mesurez|vérifiez)\b[^.]{0,25}\b(?:sugar|glyc)",
+          "pressure": r"\b(?:check|measure|take|mesurez|prenez)\b[^.]{0,25}\b(?:blood pressure|tension)"}
 
 
 def topic_of(label):
     return next((name for name, pattern in TOPICS.items() if re.search(pattern, label, re.I)), None)
 
 
-def is_medication_task(label):
-    return any(word in label.lower() for word in MEDICATION_WORDS)
+def is_medication_task(label, label_fr=""):
+    return any(word in f"{label} {label_fr}".lower() for word in MEDICATION_WORDS)
 
 
 def clock(hour, minute):
@@ -88,7 +93,7 @@ def generate(record):
     ai_tasks = (record.get("care_plan") or {}).get("ai_tasks") or []
     for item in ai_tasks:                          # the AI's suggestions from the conversation, checked
         match = TIME_RE.fullmatch(f"{item.get('time', '')}".strip())
-        if match and item.get("label_en") and not is_medication_task(item["label_en"]):
+        if match and item.get("label_en") and not is_medication_task(item["label_en"], item.get("label_fr", "")):
             when = (int(match.group(1)) % 12 + (12 if match.group(3).lower() == "p" else 0), int(match.group(2) or 0))
             from .text_style import humanize
             from_ai.append(_task(when, humanize(item["label_en"][:80]), humanize((item.get("label_fr") or item["label_en"])[:80]),
@@ -124,7 +129,7 @@ def generate(record):
     seen, topics, result = set(), set(), []
     for task in tasks:                          # first one wins: the patient's own time, then the AI, then goals
         key, topic = task["label_en"].lower(), topic_of(task["label_en"])
-        if key in seen or (topic and topic in topics) or is_medication_task(task["label_en"]):
+        if key in seen or (topic and topic in topics) or is_medication_task(task["label_en"], task["label_fr"]):
             continue
         seen.add(key)
         if topic:
@@ -139,4 +144,6 @@ def merge(existing, new):
     """Replace the old care-plan tasks with the new ones; keep tasks the patient added or kept themselves."""
     kept = [task for task in existing if task.get("source") != "care_plan"]
     labels = {task["label_en"] for task in kept}
-    return kept + [task for task in new if task["label_en"] not in labels]
+    turned_off = {task["label_en"] for task in existing if task.get("source") == "care_plan" and not task.get("on", True)}
+    return kept + [dict(task, on=False) if task["label_en"] in turned_off else task
+                   for task in new if task["label_en"] not in labels]

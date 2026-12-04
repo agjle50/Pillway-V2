@@ -1,0 +1,165 @@
+"""Regression tests for the problems found in the full code audit (V2)."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.helpers import use_temp_settings
+
+use_temp_settings()
+
+from config import loader  # noqa: E402
+from pillway.ai import parsers  # noqa: E402
+from pillway.core import flag_policy, tasks  # noqa: E402
+from pillway.core.conversation_service import ConversationService  # noqa: E402
+from pillway.core.safety_rules import check_message  # noqa: E402
+
+GOOD_FORM = {"weight": "92", "weight_unit": "kg", "height": "165", "height_unit": "cm", "checks_bp": "yes",
+             "systolic": "148", "diastolic": "94", "tobacco": "yes", "readiness": "thinking"}
+
+
+def open_flags(record):
+    return [(f["topic"], f["tier"]) for f in record["flags"] if f["status"] == "open"]
+
+
+class FlagPolicyTests(unittest.TestCase):
+    def setUp(self):
+        use_temp_settings()
+        self.service = ConversationService()
+        self.service.submit_intake("maria", GOOD_FORM)
+        self.service.accept_consent("maria")
+        self.service.start_check_in("maria")
+
+    def test_urgent_words_are_flagged_at_once_not_asked_about_first(self):
+        for text in ["There's pus on my heel", "my toe turned black", "I'm shaky and sweaty, I think my sugar is low",
+                     "I keep throwing up and my breath smells fruity"]:
+            with self.subTest(text=text):
+                self.setUp()
+                record = self.service.handle_message("maria", text)
+                self.assertTrue([t for _, t in open_flags(record) if t == 1], open_flags(record))
+
+    def test_everyday_phrases_do_not_trigger_911(self):
+        for text in ["I do deep breathing to relax", "I feel a bit drowsy after lunch",
+                     "I'm confused about which foods have carbs", "My head feels foggy in the morning"]:
+            with self.subTest(text=text):
+                self.assertNotEqual(flag_policy.classify(check_message(text), text), "emergency")
+
+    def test_real_emergencies_still_trigger_911(self):
+        for text in ["I have chest pain", "my face is drooping", "I can't breathe", "I passed out"]:
+            with self.subTest(text=text):
+                self.assertEqual(flag_policy.classify(check_message(text), text), "emergency")
+
+    def test_a_bare_number_answer_counts_as_the_pain_score(self):
+        for answer in ["9", "it's an 8", "about a seven", "since 2 days, an 8"]:
+            with self.subTest(answer=answer):
+                self.setUp()
+                self.service.handle_message("maria", "my head hurts")
+                record = self.service.handle_message("maria", answer)
+                self.assertIn(("headache", 2), open_flags(record))
+
+    def test_a_low_score_or_not_worse_is_mild(self):
+        for answer in ["3", "about a 3, not worse", "since 9 am, about a 4", "pas grave"]:
+            with self.subTest(answer=answer):
+                self.assertFalse(flag_policy.serious_answer(answer) or flag_policy.stated_urgent(answer))
+
+    def test_ten_out_of_ten_is_not_a_blood_pressure_reading(self):
+        self.assertEqual(check_message("10/10").readings, [])
+        self.service.handle_message("maria", "my head hurts")
+        record = self.service.handle_message("maria", "10/10")
+        self.assertEqual(open_flags(record), [("headache", 2)])
+        self.assertNotIn("1 to 10", record["messages"][-1]["text"])
+
+    def test_denying_a_symptom_does_not_start_a_follow_up(self):
+        record = self.service.handle_message("maria", "No, no sores or numbness on my feet")
+        self.assertFalse(record["conversation"].get("symptom_check"))
+        self.assertEqual(open_flags(record), [])
+
+    def test_a_pharmacist_watch_word_is_flagged_at_once(self):
+        self.service.store.update("maria", lambda r: r.__setitem__("custom_flag_words", ["insomnia"]))
+        record = self.service.handle_message("maria", "I've had insomnia lately")
+        self.assertTrue(open_flags(record))
+
+    def test_symptom_inside_a_medication_question_is_asked_about(self):
+        record = self.service.handle_message("maria", "My vision is blurry since I started metformin, should I stop taking it?")
+        self.assertIn("1 to 10", record["messages"][-1]["text"])
+        self.assertTrue(record["conversation"]["symptom_check"]["asked"])
+        record = self.service.handle_message("maria", "8")
+        self.assertIn(("vision changes", 2), open_flags(record))
+
+    def test_scripted_follow_up_asks_one_question_at_a_time(self):
+        record = self.service.handle_message("maria", "my head hurts")
+        last = record["messages"][-1]["text"]
+        self.assertIn("1 to 10", last)
+        self.assertEqual(last.count("?"), 2)          # "How bad is it ...? Is it getting better or worse?"
+        record = self.service.handle_message("maria", "about a 2")
+        self.assertIn("?", record["messages"][-1]["text"])      # the held-back check-in question comes now
+        self.assertNotIn("about a 2", str(record["conversation"]["answers"]))
+
+
+class ParserTests(unittest.TestCase):
+    def test_null_optional_fields_do_not_throw_the_safety_check_away(self):
+        data = parsers.parse('{"is_concern": false, "tier": null, "emergency": false, "topic": null, '
+                             '"reason": "", "ask_next": null}', "flag")
+        self.assertFalse(data["is_concern"])
+        self.assertNotIn("ask_next", data)
+
+    def test_one_quick_reply_string_is_not_split_into_letters(self):
+        data = parsers.parse('{"translations": [{"id": "m1", "text": "Bonjour", "quick": "Oui"}]}', "translate")
+        self.assertEqual(data["translations"][0]["quick"], ["Oui"])
+
+
+class KeyFileTests(unittest.TestCase):
+    def test_key_file_saved_with_a_bom_or_as_utf16_still_works(self):
+        folder = Path(tempfile.mkdtemp())
+        key = "sk-abcdef1234567890abcdef"
+        (folder / "API_KEY.txt").write_bytes(("﻿# Paste your key below\n" + key + "\n").encode("utf-8"))
+        self.assertEqual(loader.read_key_file(folder), key)
+        (folder / "API_KEY.txt").write_text(key + "\n", encoding="utf-16")
+        self.assertEqual(loader.read_key_file(folder), key)
+
+    def test_openai_compatible_never_uses_the_deepseek_variable(self):
+        values = {"ai": {"provider": "openai_compatible", "api_key_env_var": "DEEPSEEK_API_KEY", "api_key": ""}}
+        env = {"DEEPSEEK_API_KEY": "sk-deepseek-secret-0000", "AI_API_KEY": "gsk_groq_key_1111"}
+        found = loader.find_api_keys(Path(tempfile.mkdtemp()), values, env)
+        self.assertEqual([k for k, _ in found], ["gsk_groq_key_1111"])
+
+
+class TaskTests(unittest.TestCase):
+    def test_goals_and_the_after_dinner_check_are_kept(self):
+        self.assertEqual(tasks.topic_of("Walk 20 minutes after dinner to help lower your blood sugar"), "walk")
+        self.assertIsNone(tasks.topic_of("Swap sugary drinks for water at lunch"))
+        self.assertIsNone(tasks.topic_of("Sugar check 2 hours after dinner (3 days a week)"))
+        self.assertEqual(tasks.topic_of("Check your blood sugar and write it down"), "sugar")
+
+    def test_a_task_the_patient_turned_off_stays_off_after_a_new_plan(self):
+        old = [{"label_en": "Check your feet", "source": "care_plan", "on": False}]
+        new = [{"label_en": "Check your feet", "source": "care_plan", "on": True}]
+        self.assertFalse(tasks.merge(old, new)[0]["on"])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class CallVoiceTests(unittest.TestCase):
+    def _run_lock(self, state, tested):
+        import time
+        from unittest.mock import patch
+        from pillway.ui.patient import call_audio
+        with patch("pillway.voice.tts.choose_voice", return_value=tested), \
+                patch("pillway.voice.natural_voice.synthesize_fast"), patch("pillway.voice.deepseek_voice.prepare"):
+            call_audio.lock_voice(state, "en")
+            for _ in range(100):
+                if not state.get("voice_untested") and state.get("voice") == tested:
+                    break
+                time.sleep(0.01)
+
+    def test_the_voice_test_replaces_a_voice_locked_before_it_finished(self):
+        state = {"voice": "deepseek", "voice_untested": True}
+        self._run_lock(state, "microsoft")
+        self.assertEqual(state["voice"], "microsoft")
+
+    def test_a_tested_voice_is_never_changed_by_a_late_test(self):
+        state = {"voice": "deepseek"}          # already chosen by an earlier test: keep it
+        self._run_lock(state, "microsoft")
+        self.assertEqual(state["voice"], "deepseek")

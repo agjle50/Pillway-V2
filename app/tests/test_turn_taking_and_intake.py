@@ -495,10 +495,11 @@ class JudgeFeedbackTests(unittest.TestCase):
         record = self.service.handle_message("maria", "my head hurts really bad, it's the worst ever")
         self.assertTrue([f for f in record["flags"] if f["status"] == "open"])
 
-    def test_an_emergency_gets_911_not_a_pharmacist_flag(self):
+    def test_an_emergency_gets_911_and_the_pharmacist_sees_it(self):
         record = self.service.handle_message("maria", "I have chest pain")
         self.assertIn("911", record["messages"][-1]["text"])
-        self.assertEqual(record["flags"], [])
+        self.assertEqual([(f["topic"], f["tier"]) for f in record["flags"]], [("chest pain", 1)])
+        self.assertIn("911", record["flags"][0]["ai_reason"])
         self.assertTrue(record["emergency_log"])
 
     def test_a_foot_sore_still_reaches_the_pharmacist_at_once(self):

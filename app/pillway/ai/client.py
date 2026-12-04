@@ -164,6 +164,16 @@ class AIClient:
         self._log_timing(job, started, "error")
         print(f"[AI] {job} failed after {round(time.monotonic() - started, 1)}s: {reason}")
 
+    def test_connection(self):
+        """One real request, built exactly like Sarah's (JSON answer, temperature, normal length).
+        Raises the AI service's error if it fails (BUG FIX: the old 16-token plain-text test said
+        "Connected" for services that then rejected every real request)."""
+        request = self.build_request("chat", 'Answer ONLY with JSON: {"ok": true}', "Are you there?")
+        text = self._send(request)
+        if "{" not in text:
+            raise ValueError("the AI answered, but not in the JSON format Sarah needs (check json_mode in settings.toml)")
+        return text
+
     def _send(self, request):
         config = {"system_instruction": request["system"], "max_output_tokens": request["max_output_tokens"],
                   "response_mime_type": "application/json",

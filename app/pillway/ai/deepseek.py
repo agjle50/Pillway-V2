@@ -21,6 +21,7 @@ What the DeepSeek docs say, and how we follow it (plain words):
 """
 
 import json
+import re
 import ssl
 import urllib.error
 import urllib.request
@@ -80,6 +81,17 @@ def build_body(model, system_text, user_text, max_tokens, thinking="off", json_m
     return body
 
 
+def clean_base_url(base_url):
+    """Accept the address however it was pasted: ".../v1", ".../v1/chat/completions", or a local
+    server's bare "http://localhost:11434" (Ollama and LM Studio answer under /v1)."""
+    base = (base_url or BASE_URL).strip().rstrip("/")
+    if base.endswith(ENDPOINT):
+        base = base[: -len(ENDPOINT)]
+    if re.fullmatch(r"https?://(?:localhost|127\.0\.0\.1)(?::\d+)?", base):
+        base += "/v1"
+    return base
+
+
 def read_reply(data):
     """The answer text from DeepSeek's response JSON. Raises ValueError if there's nothing usable."""
     choice = (data.get("choices") or [{}])[0]
@@ -102,7 +114,7 @@ class DeepSeekClient:
     def __init__(self, api_key, timeout_seconds=20, base_url=BASE_URL, deepseek_thinking=True, json_mode=True):
         self._key = api_key
         self.timeout = timeout_seconds
-        self.base_url = base_url.rstrip("/")
+        self.base_url = clean_base_url(base_url)
         self.deepseek_thinking = deepseek_thinking
         self.json_mode = json_mode
         self.models = SimpleNamespace(generate_content=self.generate_content)
@@ -129,7 +141,8 @@ class DeepSeekClient:
         except urllib.error.HTTPError as error:
             detail = ""
             try:
-                detail = json.loads(error.read().decode("utf-8", "replace")).get("error", {}).get("message", "")
+                problem = json.loads(error.read().decode("utf-8", "replace")).get("error", "")
+                detail = problem.get("message", "") if isinstance(problem, dict) else str(problem)
             except Exception:
                 pass
             meaning = ERRORS.get(error.code, "unexpected error")

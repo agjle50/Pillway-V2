@@ -140,8 +140,15 @@ class ChatActionsMixin:
             from ...voice import tts
             usable = tts.usable_voices(self.lang)
             voices[self.lang] = usable[0] if usable else None
-        speak(text, self.lang, voice=voices[self.lang], on_done=done,
-              on_error=lambda message: self._background_errors.append(message))
+        lang, voice = self.lang, voices[self.lang]
+
+        def failed(message):   # this voice doesn't work here: use the next one from now on (no retry loop)
+            from ...voice import tts
+            others = [v for v in tts.usable_voices(lang) if v != voice]
+            if voices.get(lang) == voice and others:
+                voices[lang] = others[0]
+            self._background_errors.append(message)
+        speak(text, lang, voice=voice, on_done=done, on_error=failed)
 
     def voice_typing(self):
         if self.voice_listener:

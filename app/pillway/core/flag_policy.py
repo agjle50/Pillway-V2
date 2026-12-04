@@ -2,13 +2,15 @@
 
 Called by: core/conversation_service.py for every patient message.
 
-  emergency  -> Sarah tells the patient to call 911 NOW. It is not sent to the pharmacist as a
-                flag (a pharmacist can't help in time); it is written in the patient's log.
+  emergency  -> Sarah tells the patient to call 911 NOW (a pharmacist can't help in time). It is
+                ALSO put on the pharmacist's dashboard as an urgent flag, so they know about it.
                 e.g. chest pain, stroke signs, a seizure, trouble breathing, fainting.
-  flag_now   -> the pharmacist is alerted at once. Only for what Pillway's brief says must reach
-                a pharmacist straight away (sores, wounds or numbness on the feet), a dangerous
-                reading, or when the patient SAYS it is urgent/severe.
-  follow_up  -> NOT flagged yet (BUG FIX: "my head hurts" was flagged at once). Sarah first asks
+  flag_now   -> the pharmacist is alerted at once: anything on the URGENT (tier 1) word list (foot
+                sores, wounds, numbness or colour changes; low-sugar or DKA signs...), a word the
+                pharmacist added for this patient, a dangerous reading, or when the patient SAYS it
+                is urgent/severe.
+  follow_up  -> everyday (tier 2) symptoms are NOT flagged yet (BUG FIX: "my head hurts" was
+                flagged at once). Sarah first asks
                 one or two questions (how bad, since when, getting worse?). It is flagged only if
                 the answer sounds serious; otherwise it is just noted for the pharmacist.
   None       -> nothing worrying.
@@ -21,7 +23,7 @@ from .content import load
 DEFAULTS = {
     "emergency_topics": ["chest pain", "signs of stroke", "seizure", "severe allergic reaction",
                          "breathing problems", "drowsiness or fainting", "confusion"],
-    "flag_at_once_topics": ["foot wound or sore", "numb feet"],
+    "flag_at_once_topics": ["foot wound or sore", "numb feet", "pharmacist watch word"],
     "urgent_words": ["urgent", "emergency", "severe", "really bad", "very bad", "worst", "unbearable",
                      "can't stand", "getting worse", "can't keep", "can't stop", "for days", "all week",
                      "really scared", "really worried", "urgence", "grave", "insupportable", "de pire en pire"],
@@ -30,8 +32,14 @@ DEFAULTS = {
                                 "since yesterday", "since last week", "can't see", "blurry", "can't walk",
                                 "can't keep", "can't eat", "vomiting", "throwing up", "fainted", "passed out",
                                 "chest", "numb", "urgent", "scared", "really worried",
-                                "pire", "insupportable", "depuis des jours", "vision floue", "vomis"],
+                                "pire", "empire", "insupportable", "depuis des jours", "vision floue", "vomis"],
 }
+
+# "not worse", "nothing urgent", "pas grave": a word right after one of these doesn't count
+NEGATION = re.compile(r"(?:\bnot|\bno|n't|\bnever|\bnothing|\bpas|\bjamais)\s+(?:\w+\s+){0,2}$")
+NUMBER_WORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+                "eight": 8, "nine": 9, "ten": 10, "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5,
+                "sept": 7, "huit": 8, "neuf": 9, "dix": 10}
 
 
 def policy_lists():
@@ -44,8 +52,13 @@ def policy_lists():
 
 
 def _has(text, phrases):
-    low = (text or "").lower()
-    return any(re.search(r"(?<![a-z])" + re.escape(p.lower()) + r"(?![a-z])", low) for p in phrases)
+    """True if one of the phrases is in the text as whole words, and not negated ("not worse")."""
+    low = (text or "").lower().replace("\u2019", "'")
+    for phrase in phrases:
+        for found in re.finditer(r"(?<![a-zà-ÿ])" + re.escape(phrase.lower()) + r"(?![a-zà-ÿ])", low):
+            if not NEGATION.search(low[:found.start()]):
+                return True
+    return False
 
 
 def stated_urgent(text):
@@ -53,14 +66,25 @@ def stated_urgent(text):
     return _has(text, policy_lists()["urgent_words"])
 
 
-def score_out_of_ten(text):
-    match = re.search(r"\b(10|[0-9])\s*(?:/|out of|sur)\s*10\b", (text or "").lower())
-    return int(match.group(1)) if match else None
+def score_out_of_ten(text, bare_number=False):
+    """The 0-10 score in "8/10", "8 out of 10" or "8 sur 10". With bare_number (the answer to
+    "how bad, from 1 to 10?"), also "8", "an 8", "about a seven" (BUG FIX: "9" counted as mild)."""
+    low = (text or "").lower()
+    match = re.search(r"\b(10|[0-9])\s*(?:/|out of|sur)\s*10\b", low)
+    if match:
+        return int(match.group(1))
+    if not bare_number:
+        return None
+    # the highest 0-10 number that isn't a time or a duration ("since 9 am, about a 4" -> 4)
+    scores = [int(n) if n.isdigit() else NUMBER_WORDS[n] for n in re.findall(
+        r"\b(10|[0-9]|[a-z]+)\b(?!\s*(?:am\b|pm\b|a\.m|p\.m|h\b|:|%|days?|jours?|weeks?|semaines?|hours?|heures?|"
+        r"minutes?|times?|fois|mmol|mg|kg))", low) if n.isdigit() or n in NUMBER_WORDS]
+    return max(scores) if scores else None
 
 
 def serious_answer(text):
     """After a follow-up question: does the answer show it needs the pharmacist?"""
-    score = score_out_of_ten(text)
+    score = score_out_of_ten(text, bare_number=True)
     return (score is not None and score >= 7) or _has(text, policy_lists()["serious_follow_up_words"])
 
 
@@ -72,10 +96,12 @@ def classify(layer1, text):
     if topics & set(lists["emergency_topics"]):
         return "emergency"
     dangerous_reading = any(r.get("tier") == 1 for r in layer1.readings)
-    if topics & set(lists["flag_at_once_topics"]) or dangerous_reading:
+    urgent_match = any(m.tier == 1 for m in live)      # Pillway's urgent list: never wait for a follow-up
+    if urgent_match or topics & set(lists["flag_at_once_topics"]) or dangerous_reading:
         return "flag_now"
-    if live or layer1.needs_ai_check or any(r.get("tier") for r in layer1.readings):
+    if live or any(r.get("tier") for r in layer1.readings):
         return "flag_now" if stated_urgent(text) else "follow_up"
+    # Only a negated danger word ("no sores on my feet"): not a symptom. The AI check decides.
     return None
 
 

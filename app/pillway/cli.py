@@ -131,8 +131,7 @@ def check_ai():
     print(f"\nTesting {name} with the key ending …{settings.api_key[-4:]} …")
     started = time.monotonic()
     try:
-        client._sdk.models.generate_content(model=model_for("chat", ai), contents="Reply with OK.",
-                                            config={"max_output_tokens": 16})
+        client.test_connection()
         print(f"OK: {name} answered in {time.monotonic() - started:.1f}s. Sarah's AI works on this computer.")
     except Exception as error:
         text = str(error)

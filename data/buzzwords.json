@@ -46,8 +46,6 @@
     {
       "topic": "breathing problems",
       "phrases": [
-        "heavy breathing",
-        "deep breathing",
         "gasping",
         "short of breath",
         "shortness of breath",
@@ -62,10 +60,10 @@
     {
       "topic": "confusion",
       "phrases": [
-        "confused",
-        "confusion",
+        "very confused",
+        "suddenly confused",
+        "can't think straight",
         "disoriented",
-        "foggy",
         "slurred",
         "slurred speech"
       ],
@@ -74,7 +72,6 @@
     {
       "topic": "drowsiness or fainting",
       "phrases": [
-        "drowsy",
         "hard to wake",
         "lethargic",
         "passing out",
@@ -414,6 +411,18 @@
         "mal à la tête"
       ],
       "ask_next": "How bad is the headache from 1 to 10, since when, and is it getting better or worse?"
+    },
+    {
+      "topic": "feeling foggy, drowsy or breathless",
+      "phrases": [
+        "foggy",
+        "drowsy",
+        "feel confused",
+        "feeling confused",
+        "heavy breathing",
+        "breathing heavy"
+      ],
+      "ask_next": "How bad is it from 1 to 10, since when, and is it getting better or worse?"
     }
   ],
   "tier3": [
@@ -629,7 +638,7 @@
     ]
   },
   "flag_policy": {
-    "_about": "WHEN A MESSAGE GOES TO THE PHARMACIST (edit freely). emergency_topics: Sarah tells the patient to call 911 now (not flagged; written in the log). flag_at_once_topics: flagged to the pharmacist at once (Pillway's brief: feet). urgent_words: if the patient's message contains one, it is flagged at once. Everything else that sounds like a symptom is NOT flagged straight away: Sarah asks how bad it is first, and flags it only if the answer contains one of serious_follow_up_words (or a pain score of 7/10 or more). Topic names must match the 'topic' of an entry in tier1/tier2 above.",
+    "_about": "WHEN A MESSAGE GOES TO THE PHARMACIST (edit freely). emergency_topics: Sarah tells the patient to call 911 now (the pharmacist also sees it as an urgent flag). Everything on the tier1 (urgent) list is flagged to the pharmacist at once, and so is anything in flag_at_once_topics (feet; words a pharmacist added for one patient). urgent_words: if the patient's message contains one, it is flagged at once. Everything else that sounds like a symptom (tier2) is NOT flagged straight away: Sarah asks how bad it is first, and flags it only if the answer contains one of serious_follow_up_words (or a pain score of 7/10 or more). Topic names must match the 'topic' of an entry in tier1/tier2 above.",
     "emergency_topics": [
       "chest pain",
       "signs of stroke",
