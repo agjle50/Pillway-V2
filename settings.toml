@@ -227,6 +227,10 @@ whisper_beam_size = 3
 # Extra words Whisper should expect, so it spells them right (the patient's own medicines and the
 # usual diabetes / blood pressure words are added automatically). Example: ["Jardiance", "Ozempic"]
 whisper_extra_words = ["Jardiance", "Ozempic", "glucometer", "Januvia", "Amlodipine", "Losartan"]
+# true = when the AI fixes a misheard word, it may never turn a "yes" into a "no" (or the other way).
+never_flip_yes_no = true
+# true = a patient who hasn't started the check-in yet gets it started on a call (like in chat).
+call_starts_check_in = true
 # How many seconds of quiet mean "the patient has finished talking". Lower = Sarah answers sooner;
 # raise it (0.7 to 0.9) if Sarah cuts people off while they pause to think.
 end_of_speech_seconds = 0.5
@@ -261,6 +265,10 @@ interrupt_after_seconds = 0.35
 live_captions = true
 # How fast her words appear (words per second); 2.7 matches her normal speaking speed.
 caption_words_per_second = 2.7
+# true = her words follow her ACTUAL voice (each word appears the moment you hear it).
+# false = they appear at caption_words_per_second instead. (The computer's own voice can't report
+# where it is, so it always uses caption_words_per_second.)
+captions_follow_voice = true
 # true = your words appear on screen while you are still talking (then are replaced by the final,
 # most accurate version when you stop).
 live_transcript = true
@@ -311,6 +319,9 @@ quiet_hours_end = "08:00"
 # false = reminders stay off until the patient says yes (required by CASL).
 reminders_opt_in_default = false
 check_in_messages_file = "data/check_in_messages.json"
+# true = coming back (call or chat) in the middle of the check-in carries on at the next question.
+# false = it is treated as finished and Sarah offers a recap or a new topic instead.
+resume_unfinished_check_in = true
 
 
 # -----------------------------------------------------------------------------

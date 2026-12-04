@@ -117,6 +117,9 @@ SCHEMA = {
         "interrupt_after_seconds": (0.35, float, (0.1, 2.0)),
         "live_captions": (True, bool, None),
         "caption_words_per_second": (2.7, float, (1.0, 6.0)),
+        "captions_follow_voice": (True, bool, None),
+        "call_starts_check_in": (True, bool, None),
+        "never_flip_yes_no": (True, bool, None),
         "live_transcript": (True, bool, None),
         "live_transcript_every_seconds": (0.6, float, (0.3, 3.0)),
         "deepseek_voice": ("stella", str, ["stella", "tide"]),
@@ -135,6 +138,7 @@ SCHEMA = {
         "quiet_hours_end": ("08:00", str, None),
         "reminders_opt_in_default": (False, bool, None),
         "check_in_messages_file": ("data/check_in_messages.json", str, None),
+        "resume_unfinished_check_in": (True, bool, None),
     },
     "branding": {
         "app_name": ("Pillway", str, None),

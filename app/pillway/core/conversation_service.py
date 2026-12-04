@@ -72,7 +72,8 @@ def plausible_correction(said, heard_as):
     said_words, heard_words = len((said or "").split()), len(heard_as.split())
     if not heard_as or heard_words > max(said_words + 2, said_words * 1.5):
         return said
-    if _answer_polarity(said) != _answer_polarity(heard_as):
+    if getattr(get_settings().call, "never_flip_yes_no", True) and \
+            _answer_polarity(said) != _answer_polarity(heard_as):
         return said   # a "correction" may fix a word, never turn a yes into a no (or the other way)
     return heard_as
 
@@ -242,7 +243,8 @@ class ConversationService:
                 for key in ("symptom_check", "symptom_resume", "symptom_result", "pending_flag_followup"):
                     record["conversation"].pop(key, None)
             channel = "call" if kind.upper() == "CALL" else "chat"
-            if record["consent"]["accepted"] and previous and self._check_in_unfinished(record):
+            if (record["consent"]["accepted"] and previous and self._check_in_unfinished(record)
+                    and getattr(get_settings().check_ins, "resume_unfinished_check_in", True)):
                 # BUG FIX: a new call (or chat) in the middle of the check-in used to mark it "done",
                 # so the 12 questions and the care plan were dropped and Sarah jumped to a monthly
                 # follow-up topic out of nowhere. Now she picks up at the next unanswered question.

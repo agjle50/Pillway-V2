@@ -166,7 +166,7 @@ class CallAudioMixin:
         self.call_state["session_id"] = self.service.start_session(self.patient_id, "CALL")
         # a patient who hasn't started the check-in yet: Sarah opens it on the call, as she does in chat
         start = getattr(self.service, "start_check_in", None)
-        if start:
+        if start and getattr(get_settings().call, "call_starts_check_in", True):
             start(self.patient_id, "call")
         self.record = self.store.load(self.patient_id)
         debug_log.log("call", "call started", patient=self.patient_id, session=self.call_state["session_id"],
@@ -375,7 +375,8 @@ class CallAudioMixin:
         if not reveal or reveal.get("frozen"):
             return
         span = state.get("speech_span")
-        if span and span.get("token") == state.get("speak_token"):
+        if (span and span.get("token") == state.get("speak_token")
+                and getattr(get_settings().call, "captions_follow_voice", True)):
             heard = span["heard"]
             while heard and heard[0][1] <= now:          # progress whose sound has reached the ear
                 span["fraction"] = max(span["fraction"] or 0.0, heard.popleft()[0])
