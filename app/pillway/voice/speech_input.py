@@ -13,8 +13,18 @@ from pathlib import Path
 from .. import debug_log
 
 
-MODEL_NAME = "vosk-model-small-en-us-0.15"
-MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL_NAME}.zip"
+MODEL_NAME = "vosk-model-small-en-us-0.15"     # default; settings.toml [call] vosk_model
+
+
+def vosk_model_name():
+    """The offline Vosk model to use (only letters, digits, dots and dashes: it becomes a folder name)."""
+    import re
+    try:
+        from config import get_settings
+        name = getattr(get_settings().call, "vosk_model", "") or MODEL_NAME
+    except Exception:
+        name = MODEL_NAME
+    return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.\-]{2,80}", name) else MODEL_NAME
 MAX_MODEL_BYTES = 100_000_000
 MAX_EXTRACTED_BYTES = 500_000_000
 MIC_BLOCKED_HINT = (
@@ -28,7 +38,7 @@ def ensure_model(model_root, stop_event, events):
     if stop_event.is_set():
         raise InterruptedError("Speech model download cancelled.")
     model_root = Path(model_root)
-    model_path = model_root / MODEL_NAME
+    model_path = model_root / vosk_model_name()
     if model_path.exists():
         if (model_path / "am").is_dir() and (model_path / "conf").is_dir():
             return model_path
@@ -41,7 +51,8 @@ def ensure_model(model_root, stop_event, events):
             prefix="vosk-model-", suffix=".zip", dir=model_root, delete=False,
         ) as archive_file:
             temporary_archive = Path(archive_file.name)
-            with urllib.request.urlopen(MODEL_URL, timeout=30) as response:
+            url = f"https://alphacephei.com/vosk/models/{vosk_model_name()}.zip"
+            with urllib.request.urlopen(url, timeout=30) as response:
                 content_length = response.headers.get("Content-Length")
                 expected_bytes = int(content_length) if content_length else None
                 if expected_bytes and expected_bytes > MAX_MODEL_BYTES:
@@ -80,7 +91,7 @@ def ensure_model(model_root, stop_event, events):
                     if destination != staging_root and staging_root not in destination.parents:
                         raise ValueError("The speech model archive contains an unsafe path.")
                 archive.extractall(staging_path)
-            extracted_model = staging_path / MODEL_NAME
+            extracted_model = staging_path / vosk_model_name()
             if not (extracted_model / "am").is_dir() or not (extracted_model / "conf").is_dir():
                 raise ValueError("The downloaded file is not a valid offline speech model.")
             if stop_event.is_set():

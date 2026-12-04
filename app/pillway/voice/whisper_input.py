@@ -120,9 +120,12 @@ def load_model(model_root, events=None, lang="en", size=None):
             downloaded = any(folder.glob(f"*{size}*"))
             events.put(("status", "Getting speech recognition ready…" if downloaded else
                         f"Downloading the speech model (one time only, '{size}'). This can take a few minutes…"))
-        threads = max(1, min(8, os.cpu_count() or 4))   # use the computer's cores: faster writing-down
-        _models[size] = WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=threads,
-                                     download_root=str(folder))
+        from config import get_settings
+        call = get_settings().call
+        threads = int(getattr(call, "whisper_cpu_threads", 0) or 0) or max(1, min(8, os.cpu_count() or 4))
+        _models[size] = WhisperModel(size, device=getattr(call, "whisper_device", "cpu"),
+                                     compute_type=getattr(call, "whisper_compute_type", "int8"),
+                                     cpu_threads=threads, download_root=str(folder))
         return _models[size]
 
 
@@ -160,9 +163,11 @@ def transcribe(model, raw, lang, prompt=None, beam=None):
     threshold = getattr(get_settings().call, "whisper_no_speech_threshold", 0.6)
     audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     segments, _info = model.transcribe(
-        audio, language="fr" if lang == "fr" else "en", beam_size=beam, vad_filter=False,
+        audio, language="fr" if lang == "fr" else "en", beam_size=beam,
+        vad_filter=bool(getattr(get_settings().call, "whisper_vad_filter", False)),
         condition_on_previous_text=False, initial_prompt=prompt or hints(lang),
-        no_speech_threshold=threshold, temperature=0.0, without_timestamps=True)
+        no_speech_threshold=threshold, temperature=float(getattr(get_settings().call, "whisper_temperature", 0.0)),
+        without_timestamps=True)
     parts = [seg.text.strip() for seg in segments if getattr(seg, "no_speech_prob", 0) < threshold]
     text = " ".join(part for part in parts if part).strip()
     if text.lower().strip(" .!") in _ignored():
@@ -188,6 +193,12 @@ class Segmenter:
         self.sensitivity = sensitivity or 1.0     # higher = quieter voices count as speech
         self.min_blocks = max(1, round(min_speech * RATE / BLOCK))
         self.max_utterance = max_utterance or MAX_UTTERANCE
+        try:
+            from config import get_settings
+            lead = getattr(get_settings().call, "speech_lead_in_seconds", PRE_ROLL * BLOCK / RATE)
+        except Exception:
+            lead = PRE_ROLL * BLOCK / RATE
+        self.pre_roll = max(1, round(lead * RATE / BLOCK))   # audio kept from just before speech started
         self.pause = 0          # counts pauses; an early guess is only valid for the pause it was made in
         self.early_ready = False
         self.noise = 0.01
@@ -201,7 +212,7 @@ class Segmenter:
         """Feed one block. Returns the finished sentence's audio (bytes) or None."""
         threshold = max(0.035, self.noise * 2.8) / self.sensitivity
         if not self.speaking:
-            self.history = (self.history + [raw])[-PRE_ROLL:]
+            self.history = (self.history + [raw])[-self.pre_roll:]
             if level > threshold:
                 self.speaking, self.quiet_blocks, self.loud_blocks = True, 0, 1
                 self.buffer = list(self.history)
@@ -282,7 +293,7 @@ def run(listener, model=None):
             "sentence": 0}
     # while Sarah talks the mic is "muted" for transcription, but we still watch the loudness (so the
     # patient can interrupt her) and keep the last moment of audio, so their first words aren't lost
-    preroll = deque(maxlen=8)
+    preroll = deque(maxlen=max(1, round(getattr(call, "interrupt_keep_seconds", 0.8) * RATE / BLOCK)))
     was_muted = {"value": False}
     silent = {"blocks": 0, "warned": False}
 
@@ -375,7 +386,8 @@ def run(listener, model=None):
                         number = live["sentence"]
 
                         def preview(audio=b"".join(segmenter.buffer), number=number):
-                            text = transcribe(quick_model, audio, lang, prompt, beam=1)
+                            text = transcribe(quick_model, audio, lang, prompt,
+                                              beam=getattr(call, "whisper_preview_beam_size", 1))
                             if text and number == live["sentence"]:   # still the same sentence
                                 events.put(("partial", text))
                         live["job"] = previews.submit(preview)

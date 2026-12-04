@@ -20,6 +20,7 @@ Only one thing is spoken at a time: starting a new message stops the old one.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -74,10 +75,15 @@ _WINDOWS_SCRIPT = (
     "$s.Rate = [int]$env:PILLWAY_TTS_RATE; "
     "$culture = if ($v) { $v.VoiceInfo.Culture.Name } elseif ($prefix -eq 'fr') { 'fr-CA' } else { 'en-US' }; "
     "$escaped = [System.Security.SecurityElement]::Escape($env:PILLWAY_TTS_TEXT); "
-    "$ssml = \"<speak version='1.0' xml:lang='$culture' xmlns='http://www.w3.org/2001/10/synthesis'><prosody rate='105%' pitch='+4%'>$escaped</prosody></speak>\"; "
+    "$ssml = \"<speak version='1.0' xml:lang='$culture' xmlns='http://www.w3.org/2001/10/synthesis'><prosody rate='$env:PILLWAY_TTS_PROSODY_RATE' pitch='$env:PILLWAY_TTS_PROSODY_PITCH'>$escaped</prosody></speak>\"; "
     "[Console]::Out.WriteLine('START'); [Console]::Out.Flush(); "
     "$s.SpeakSsml($ssml)"
 )
+
+
+def _ssml_value(value, default):
+    """Only plain values like 105% or +4% go into the voice script (nothing else can sneak in)."""
+    return value if re.fullmatch(r"[+-]?\d{1,3}(?:\.\d+)?%", str(value or "")) else default
 
 
 def _windows_rate(words_per_minute):
@@ -99,6 +105,8 @@ def system_command(text, lang):
             PILLWAY_TTS_TEXT=text, PILLWAY_TTS_LANG=lang,
             PILLWAY_TTS_RATE=str(_windows_rate(rate)),
             PILLWAY_TTS_VOICE=preferred_voice,
+            PILLWAY_TTS_PROSODY_RATE=_ssml_value(getattr(settings, "computer_voice_rate", "105%"), "105%"),
+            PILLWAY_TTS_PROSODY_PITCH=_ssml_value(getattr(settings, "computer_voice_pitch", "+4%"), "+4%"),
         )
         return [exe, "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_SCRIPT], env
     if sys.platform == "darwin" and shutil.which("say"):
@@ -306,7 +314,8 @@ def speak(text, lang="en", on_error=None, on_done=None, on_playing=None, voice=N
         if on_progress:
             _on_progress[generation] = on_progress
 
-    engines = [VOICES[voice]] * LOCKED_ATTEMPTS if voice in VOICES else ENGINES
+    attempts = 1 + int(getattr(get_settings().call, "voice_retries", LOCKED_ATTEMPTS - 1))
+    engines = [VOICES[voice]] * attempts if voice in VOICES else ENGINES
 
     def run():
         from .natural_voice import Unfinished

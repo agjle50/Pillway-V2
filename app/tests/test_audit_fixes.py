@@ -406,3 +406,18 @@ class KeywordsFileTests(unittest.TestCase):
         missing = [q["id"] for q in question_list(record) if q["id"] not in keywords("question_words")]
         self.assertEqual(missing, [])
         self.assertTrue(keywords("call_fillers")["en"] and keywords("call_fillers")["fr"])
+
+
+class EverySettingIsInTheFileTests(unittest.TestCase):
+    """Every setting the app knows (config/schema.py) is written out in settings.toml, so the team can
+    see and change all of them. Fails if someone adds a setting in code but not in the file."""
+
+    def test_schema_and_settings_file_match(self):
+        import tomllib
+        from config.schema import SCHEMA
+        from pathlib import Path
+        data = tomllib.loads((Path(__file__).resolve().parents[2] / "settings.toml").read_text(encoding="utf-8"))
+        legacy = {("ai", "api_key")}     # the old place for the key: it must NOT be in the shared file
+        missing = [f"[{section}] {key}" for section, keys in SCHEMA.items() for key in keys
+                   if (section, key) not in legacy and key not in data.get(section, {})]
+        self.assertEqual(missing, [], "add these to settings.toml (with a comment)")

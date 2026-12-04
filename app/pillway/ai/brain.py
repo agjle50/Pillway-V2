@@ -23,7 +23,7 @@ from .demo_mode import DemoBrain
 INSTRUCTION_FILES = {"rules": "sarah_rules.md", "conversation": "conversation.md", "chat": "chat.md",
                      "call": "call.md", "safety": "safety_check.md",
                      "care_plan": "care_plan.md", "recap": "pharmacist_recap.md", "memory": "memory.md",
-                     "health_profile": "health_profile.md", "translate": "translate.md"}
+                     "health_profile": "health_profile.md", "translate": "translate.md", "tones": "tones.md"}
 
 
 def instructions_folder():
@@ -81,12 +81,28 @@ TONES = {
 }
 
 
+def tones():
+    """Sarah's tones, from ai_instructions/tones.md ("## casual" then its description). Falls back
+    to the built-in wording if the file is missing or a tone isn't in it."""
+    found = dict(TONES)
+    try:
+        text = instructions("tones")
+    except OSError:
+        return found
+    for block in re.split(r"^##\s+", text, flags=re.M)[1:]:
+        name, _, body = block.partition("\n")
+        body = " ".join(line.strip() for line in body.splitlines() if line.strip() and not line.startswith("#"))
+        if name.strip() and body:
+            found[name.strip().lower()] = body
+    return found
+
+
 def style_settings(channel):
     """The [ai] style settings from settings.toml, as instructions (sarah_tone, reply lengths, bridges)."""
     ai = get_settings().ai
     longest = getattr(ai, "call_reply_max_sentences", 3) if channel == "call" else getattr(ai, "chat_reply_max_sentences", 4)
     lines = ["**Settings for this conversation (these win over anything above):**",
-             "- " + TONES.get(getattr(ai, "sarah_tone", "casual"), TONES["casual"]),
+             "- " + tones().get(getattr(ai, "sarah_tone", "casual"), TONES["casual"]),
              f"- Length: at most {longest} short sentences per reply.",
              "- In French: the same tone in natural Quebec French (keep « vous »), never a word-for-word translation."]
     if getattr(ai, "casual_topic_bridges", True):

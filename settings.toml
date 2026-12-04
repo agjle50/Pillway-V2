@@ -79,6 +79,7 @@ conversation_style = "natural"
 #   "casual"       = very human and informal, like a friendly nurse who knows you ("Oh nice.", "Mm, yeah.")
 #   "friendly"     = warm and relaxed, plain words, not slangy
 #   "professional" = warm but careful, complete sentences
+#   (The exact wording of each tone is in ai_instructions/tones.md: edit it, or add your own tone there.)
 sarah_tone = "casual"
 # Longest reply, in short sentences. Calls are spoken, so keep them short (2 to 3 is natural).
 call_reply_max_sentences = 3
@@ -105,6 +106,14 @@ safety_temperature = 0.2
 timeout_seconds = 20
 # How many times to retry a failed AI call (0 to 3). Example: 1
 retries = 1
+# Seconds to wait before that retry.
+retry_pause_seconds = 0.6
+# Calls can't wait long: give up on Sarah's call reply after this many seconds and use a backup line.
+call_timeout_seconds = 10
+# The care plan is written once, after the check-in, so it may take longer.
+care_plan_timeout_seconds = 60
+# When a model "thinks" (thinking_level), this many extra tokens are allowed for its thinking.
+thinking_extra_tokens = 6000
 
 # true = no AI at all: Sarah uses scripted, offline replies (perfect for the stage demo).
 # The app also switches to this automatically if there is no API key or the internet drops.
@@ -249,6 +258,24 @@ whisper_beam_size = 3
 # Extra words Whisper should expect, so it spells them right (the patient's own medicines and the
 # usual diabetes / blood pressure words are added automatically). Example: ["Jardiance", "Ozempic"]
 whisper_extra_words = ["Jardiance", "Ozempic", "glucometer", "Januvia", "Amlodipine", "Losartan"]
+# Where Whisper runs: "cpu" (every computer), "cuda" (an NVIDIA graphics card: much faster, lets you
+# use "medium" or "large-v3-turbo"), "auto" (graphics card if there is one).
+whisper_device = "cpu"
+# Number precision: "int8" = fast on a CPU (recommended); "float16" = for a graphics card.
+whisper_compute_type = "int8"
+# CPU cores Whisper may use. 0 = automatic (up to 8).
+whisper_cpu_threads = 0
+# 0.0 = Whisper always picks its single best guess (most accurate, recommended).
+whisper_temperature = 0.0
+# true = Whisper also cuts out silences itself (slightly slower; the app already does this).
+whisper_vad_filter = false
+# How hard the quick model double-checks the LIVE words (1 = fastest, which is right for a preview).
+whisper_preview_beam_size = 1
+# Audio kept from just BEFORE you started talking (seconds), so your first word isn't clipped.
+speech_lead_in_seconds = 0.3
+# The offline backup speech model (Vosk), used only if Whisper can't run. Name from
+# alphacephei.com/vosk/models, e.g. "vosk-model-small-en-us-0.15" or "vosk-model-en-us-0.22".
+vosk_model = "vosk-model-small-en-us-0.15"
 # true = when the AI fixes a misheard word, it may never turn a "yes" into a "no" (or the other way).
 never_flip_yes_no = true
 # true = a patient who hasn't started the check-in yet gets it started on a call (like in chat).
@@ -281,6 +308,8 @@ interrupt_enabled = true
 interrupt_sensitivity = 1.0
 # You must talk for at least this long (seconds) to cut her off, so a cough or "mm-hm" doesn't.
 interrupt_after_seconds = 0.35
+# When you cut Sarah off, this much of what you said while she was talking (seconds) is kept.
+interrupt_keep_seconds = 0.8
 
 # ---- Live words on screen ----
 # true = Sarah's words appear one by one as she says them (with a small fade-in).
@@ -329,6 +358,30 @@ natural_voice_fr = "fr-CA-SylvieNeural"
 # Slightly quicker and brighter than default: warm and upbeat, like a friendly nurse.
 natural_voice_rate = "+6%"
 natural_voice_pitch = "+8Hz"
+# Give up on voicing one piece with the Microsoft voice after this many seconds.
+natural_voice_timeout_seconds = 12
+# If the Microsoft voice hasn't answered after this many seconds, ask it a second time in parallel
+# (it sometimes stalls; whichever answer comes first is used).
+natural_voice_retry_after_seconds = 1.2
+
+# ---- DeepSeek voice, fine-tuning ----
+# The voice service address. "" = DeepSeek's normal address.
+deepseek_voice_url = ""
+# Give up on one piece of speech after this many seconds.
+deepseek_voice_timeout_seconds = 15
+# If no sound at all has arrived after this many seconds, the reply is shown as captions only.
+deepseek_voice_first_audio_seconds = 8
+# Start playing once this much audio (seconds) has arrived. Lower = she starts sooner but may
+# stutter on a slow connection; higher = smoother but a little later.
+deepseek_voice_start_buffer_seconds = 0.25
+
+# ---- The computer's own voice (backup) ----
+# Speed and pitch on Windows, as percentages: "105%" = 5% faster, "+4%" = slightly higher.
+computer_voice_rate = "105%"
+computer_voice_pitch = "+4%"
+# How many times a voice is retried before the reply is shown as captions only (Sarah never
+# switches to a different voice mid-call).
+voice_retries = 1
 
 
 # -----------------------------------------------------------------------------
