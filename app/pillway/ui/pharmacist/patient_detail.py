@@ -9,7 +9,7 @@ Keyboard: Ctrl+1..Ctrl+8 switch sections, Esc goes back to all patients.
 
 from ...core import check_ins
 from ...storage.patient_store import display_name, initials
-from ..theme import (BLACK_SIDEBAR, BLACK_SIDEBAR_SELECTED, BLACK_SIDEBAR_TEXT, BORDER, GREEN, INK, LIVE_GREEN,
+from ..theme import (HEADER_BG, BLACK_SIDEBAR, BLACK_SIDEBAR_SELECTED, BLACK_SIDEBAR_TEXT, BORDER, GREEN, INK, LIVE_GREEN,
                      PAGE_BG, RED, TEXT_MUTED, WHITE)
 
 DETAIL_SECTIONS = ["Flagged messages", "Possible issues", "Log", "Care plan", "Medication review",
@@ -93,7 +93,7 @@ class PatientDetailMixin:
         record = self.detail_record()
         c, w = self.c, self.w
         header_h = self.S(78)
-        c.create_rectangle(self.sw, 0, w, header_h, fill=WHITE, outline=WHITE)
+        c.create_rectangle(self.sw, 0, w, header_h, fill=HEADER_BG, outline=HEADER_BG)
         c.create_line(self.sw, header_h, w, header_h, fill=BORDER)
         x = self.sw + self.S(28)
         c.create_oval(x, self.S(17), x + self.S(44), self.S(61), fill="#eef2ff", outline="")

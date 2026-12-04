@@ -8,7 +8,7 @@ The language toggle and "Talk to a pharmacist" are always visible on the patient
 from config import get_settings
 
 from ...storage.patient_store import display_name, initials
-from ..theme import BORDER, HOVER, INK, NAVY, RADIUS, RED, TEXT_DARK, TEXT_MUTED, WHITE
+from ..theme import BORDER, HEADER_BG, HOVER, INK, NAVY, RADIUS, RED, TEXT_DARK, TEXT_MUTED, WHITE
 
 
 class HeaderMixin:
@@ -17,8 +17,8 @@ class HeaderMixin:
             self.draw_detail_header()
             return
         c, w = self.c, self.w
-        # white top bar with a thin line under it, like www.pillway.com
-        c.create_rectangle(self.sw, 0, w, self.S(80), fill=WHITE, outline=WHITE)
+        # soft off-white top bar with a thin line under it; its buttons stay white so they stand out
+        c.create_rectangle(self.sw, 0, w, self.S(80), fill=HEADER_BG, outline=HEADER_BG)
         c.create_line(self.sw, self.S(80), w, self.S(80), fill=BORDER)
         size = self.S(44)
         cy = self.S(40)
@@ -52,7 +52,7 @@ class HeaderMixin:
         if self.unread_notifications():
             d = self.S(6)
             self.circle(c, right - d * 1.8, top - d * 0.2, right + d * 0.2, top + d * 1.8,
-                        fill=RED, outline=WHITE, width=self.S(2), tags="bell")
+                        fill=RED, outline=HEADER_BG, width=self.S(2), tags="bell")
         self.bell_box = (right - size, top + size)
         right -= size + self.S(18)
         if self.role == "patient":

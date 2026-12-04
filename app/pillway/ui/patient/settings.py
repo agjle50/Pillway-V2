@@ -17,6 +17,10 @@ from ..theme import (RED_TEXT,
     INK,
     TEXT_MUTED,
     WHITE,
+    PAGE_BG,
+    RADIUS,
+    BORDER_SOFT,
+    SIDEBAR_SELECTED_SOFT,
 )
 from ..navigation import SETTINGS_ITEMS
 
@@ -25,8 +29,8 @@ class SettingsMixin:
     def page_title(self, title, back_to="Dashboard"):
         y = self.S(120)
         self.c.create_rectangle(self.sw + self.S(18), y - self.S(20), self.sw + self.S(56),
-                                y + self.S(20), fill=WHITE, outline=WHITE, tags="back")
-        self.draw_icon("back", self.sw + self.S(36), y, self.S(26), INK, "back")
+                                y + self.S(20), fill=PAGE_BG, outline=PAGE_BG, tags="back")
+        self.draw_icon("back", self.sw + self.S(36), y, self.S(26), INK, "back", bg=PAGE_BG)
         self.clickable("back", lambda: self.go(back_to))
         self.text(self.sw + self.S(70), y, title, 22, INK, tag="page_title")
         self.c.create_line(self.sw + self.S(14), y + self.S(36), self.w - self.S(14), y + self.S(36), fill=BORDER)
@@ -36,35 +40,35 @@ class SettingsMixin:
         y = self.page_title("Settings")
         x1 = self.sw + self.S(20)
         x2 = x1 + min(self.S(520), self.w - x1 - self.S(20))
-        row = self.S(70)
-        for label, icon in SETTINGS_ITEMS:
+        row = self.S(64)
+        y += self.S(18)
+        # one white rounded card holding every row, sitting on the off-white page
+        self.rrect(x1, y, x2, y + row * len(SETTINGS_ITEMS), self.S(RADIUS), fill=WHITE, outline=BORDER)
+        for number, (label, icon) in enumerate(SETTINGS_ITEMS):
             tag = f"set::{label.replace(' ', '_')}"
             background_tag = f"{tag}::background"
             self.c.create_rectangle(
-                x1, y, x2, y + row, fill=WHITE, outline=WHITE, tags=(tag, background_tag),
+                x1 + self.S(6), y + self.S(4), x2 - self.S(6), y + row - self.S(4), fill=WHITE, outline=WHITE,
+                tags=(tag, background_tag),
             )
             self.draw_icon(icon, x1 + self.S(16), y + row / 2, self.S(26), INK, tag)
             self.text(x1 + self.S(46), y + row / 2, label, 17, INK, tag=tag)
             self.draw_icon("chev_right", x2 - self.S(20), y + row / 2, self.S(16), TEXT_MUTED, tag)
-            self.c.create_line(x1, y + row, x2, y + row, fill=BORDER)
+            if number < len(SETTINGS_ITEMS) - 1:
+                self.c.create_line(x1 + self.S(46), y + row, x2 - self.S(12), y + row, fill=BORDER_SOFT)
             self.clickable(tag, lambda name=label: self.go(name))  # was a dead click
             self.c.tag_bind(
                 tag, "<Enter>",
-                lambda _event, bg=background_tag: self.c.itemconfigure(bg, fill="#f1f3f7"),
+                lambda _event, bg=background_tag: self.c.itemconfigure(bg, fill="#f3f4f7", outline="#f3f4f7"),
                 add="+",
             )
             self.c.tag_bind(
                 tag, "<Leave>",
-                lambda _event, bg=background_tag: self.c.itemconfigure(bg, fill=WHITE),
+                lambda _event, bg=background_tag: self.c.itemconfigure(bg, fill=WHITE, outline=WHITE),
                 add="+",
             )
             y += row
-        if self.role == "pharmacist":
-            tag = "set::reset_demo"
-            self.rrect(x1, y + self.S(24), x1 + self.S(220), y + self.S(74), self.S(12), fill=RED, outline="", tags=tag)
-            self.text(x1 + self.S(110), y + self.S(49), "Reset demo", 15, WHITE, "bold", anchor="center", tag=tag)
-            self.text(x1 + self.S(240), y + self.S(49), "Restores Maria to a fresh, newly-enrolled state.", 12, TEXT_MUTED)
-            self.clickable(tag, self.reset_demo)
+        # "Reset demo data" lives in the account menu (top right) for every role
 
     def draw_microphone_settings(self):
         y = self.page_title("Microphone", back_to="Settings")
@@ -126,7 +130,7 @@ class SettingsMixin:
         track_y = y + self.S(54)
         self.c.create_rectangle(
             track_x1, track_y, track_x2, track_y + self.S(12),
-            fill="#3a3a3c", outline="#555558", tags="mic_test_track",
+            fill="#e6e8ec", outline="#e6e8ec", tags="mic_test_track",
         )
         fill_x2 = track_x1 + (track_x2 - track_x1) * self.microphone_test_level
         self.c.create_rectangle(
@@ -243,9 +247,9 @@ class SettingsMixin:
 
     def _draw_microphone_row(self, x1, x2, y, label, selected, tag, action):
         row_height = self.S(48)
-        self.c.create_rectangle(
-            x1, y, x2, y + row_height, fill="#eef1f6" if selected else WHITE,
-            outline=BORDER, tags=(tag,),
+        self.rrect(
+            x1, y, x2, y + row_height, self.S(10), fill=SIDEBAR_SELECTED_SOFT if selected else WHITE,
+            outline=RED if selected else BORDER, tags=(tag,),
         )
         self.c.create_text(
             x1 + self.S(14), y + row_height / 2, text=shorten(label, width=86, placeholder="…"), fill=INK,

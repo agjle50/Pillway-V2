@@ -132,8 +132,7 @@ class CanvasHelpersMixin:
         return "#{:02x}{:02x}{:02x}".format(*channels)
 
     def list_header(self, x1, x2, y, title):
-        self.text(x1, y + self.S(16), title, 18, INK, "bold")
-        self.c.create_line(x1, y + self.S(38), x2, y + self.S(38), fill=BORDER)
+        self.text(x1 + self.S(4), y + self.S(16), title, 18, INK, "bold")
 
     @staticmethod
     def _toggle_horizontal_scrollbar(canvas, scrollbar):

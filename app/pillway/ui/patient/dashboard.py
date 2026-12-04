@@ -7,6 +7,7 @@ import time
 
 from ..theme import (
     BORDER,
+    PAGE_BG,
     NAVY_DARK,
     RED,
     RADIUS,
@@ -23,8 +24,8 @@ class PatientDashboardMixin:
         return (self.sw + self.S(14), self.S(92), self.w - self.S(14), self.h - self.S(14))
 
     def draw_sheet(self, x1, y1, x2, y2):
-        """The white content panel with a thin border (Pillway's card style)."""
-        self.c.create_rectangle(x1, y1, x2, y2, fill=WHITE, outline=BORDER, tags="sheet")
+        """The off-white content panel with a thin border (Pillway's card style)."""
+        self.c.create_rectangle(x1, y1, x2, y2, fill=PAGE_BG, outline=BORDER, tags="sheet")
 
     def draw_chat_fab(self):
         """Round red chat button in the bottom-right corner: opens the chat with Sarah."""
@@ -70,7 +71,7 @@ class PatientDashboardMixin:
             sel = name == self.tab
             col = RED if sel else TEXT_DARK
             self.c.create_rectangle(x - self.S(8), py1 + self.S(6), x + width + self.S(8), py1 + self.S(54),
-                                    fill=WHITE, outline=WHITE, tags=tag)
+                                    fill=PAGE_BG, outline=PAGE_BG, tags=tag)
             self.text(x + width / 2, ty, label, 17, col, anchor="center", tag=tag)
             if sel:
                 self.c.create_rectangle(x - self.S(8), py1 + self.S(50), x + width + self.S(8), py1 + self.S(53),

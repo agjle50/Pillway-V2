@@ -10,13 +10,13 @@ import tkinter as tk
 
 from .slim_scrollbar import SlimScrollbar
 
-from ..theme import (BORDER, FOCUS, INK, NAVY, RED, RED_DARK, RED_TEXT, SHADOW, SURFACE_HIGH, TEXT_DARK,
+from ..theme import (BORDER, FOCUS, INK, NAVY, PAGE_BG, RED, RED_DARK, RED_TEXT, SHADOW, SURFACE_HIGH, TEXT_DARK,
                      TEXT_MUTED, WHITE)
 
 BUTTON_STYLES = {
     "primary": (RED, WHITE, RED),
     "outline": (WHITE, RED_TEXT, BORDER),
-    "ghost": (SURFACE_HIGH, NAVY, SURFACE_HIGH),   # Google-style "tonal" button
+    "ghost": (WHITE, NAVY, BORDER),               # quiet white button with a thin outline
     "white": (WHITE, NAVY, WHITE),                  # for use on tinted surfaces
     "dark": (INK, WHITE, INK),
     "danger": (WHITE, RED_DARK, RED_DARK),
@@ -35,7 +35,7 @@ def safe_tag(tag):
 
 
 class ScrollAreaMixin:
-    def make_scroll(self, x1, y1, x2, y2, bg=WHITE):
+    def make_scroll(self, x1, y1, x2, y2, bg=PAGE_BG):
         """Create a scrollable canvas in the box. Draw on the returned canvas, then call finish_scroll()."""
         frame = tk.Frame(self, bg=bg, bd=0, highlightthickness=0)
         canvas = tk.Canvas(frame, bg=bg, bd=0, highlightthickness=0, yscrollincrement=max(1, int(self.S(20))))
