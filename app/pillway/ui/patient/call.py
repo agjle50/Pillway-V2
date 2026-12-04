@@ -1,10 +1,10 @@
 """Check up -> Call: a hands-free voice call with Sarah.
 
 Called by: ui/patient/dashboard.py when self.call_open is True.
-Layout (top to bottom): "Pillway call" + timer; Sarah's illustrated avatar (her mouth moves
-while she speaks); her name; live captions; an Apple-style frosted "liquid glass" bar with
-Mute / Speaker / End. Bottom-right, well inside the margin: YOUR microphone orb, whose bars
-grow with how loudly you speak. If no voice is heard for a while (or there's no microphone),
+Layout (top to bottom, all centred, phone-call style): Sarah's illustrated avatar (her mouth
+moves while she speaks); her name; the call timer; a small equalizer that moves with whoever is
+talking; one status word ("Listening", "Speaking…"); the last two caption lines; and three round
+buttons: Mute / Speaker / End. If no voice is heard for a while (or there's no microphone),
 a small Pillway card appears top-right saying you may be muted or the mic isn't working.
 Artwork: ui/patient/call_art.py. Microphone and session logic: ui/patient/call_audio.py.
 """
@@ -14,15 +14,18 @@ import time
 
 from config import get_settings
 
-from ...storage.patient_store import initials
-from ..theme import BORDER, INK, NAVY, RED, RED_SOFT, TEXT_DARK, WHITE
+from ..theme import BORDER, INK, RED, RED_SOFT, TEXT_DARK, WHITE
 from . import call_art
 
 CALL_BG = "#f0703a"         # plain-shapes fallback (no Pillow)
 CALL_GREY = "#fff1e8"
 CALL_RED = "#e5383b"
 SILENCE_SECONDS = 8         # show "we can't hear you" after this long without a voice
-BAR_COUNT = 64
+EQ_BARS = 9             # the equalizer in the middle of the call screen
+EQ_GAP = 9
+EQ_WIDTH = 6
+EQ_MIN = 6              # resting height (a dot)
+EQ_MAX = 64
 
 
 class CallMixin:
@@ -58,14 +61,10 @@ class CallMixin:
             self._begin_call()
         state = self.call_state
         cx = (x1 + x2) / 2
-        self.text(cx, y1 + self.S(36), "Appel Pillway" if self.lang == "fr" else "Pillway call", 14, WHITE, "bold",
-                  anchor="center")
-        self.text(x2 - self.S(28), y1 + self.S(36), self._call_clock(), 16, WHITE, "bold", anchor="e",
-                  tag="call_timer")
 
-        # Sarah
-        size = round(min(self.S(170), h * 0.25))
-        avatar_y = y1 + self.S(70) + size / 2
+        # Sarah: avatar, name, and the call timer right under it (like a phone call)
+        size = round(min(self.S(150), h * 0.22))
+        avatar_y = y1 + self.S(56) + size / 2
         if art:
             closed = self._call_photo(("avatar", size, False), lambda: call_art.avatar(size, False))
             opened = self._call_photo(("avatar", size, True), lambda: call_art.avatar(size, True))
@@ -76,81 +75,61 @@ class CallMixin:
             self.circle(self.c, cx - r, avatar_y - r, cx + r, avatar_y + r, fill="#fff6ee")
             self.text(cx, avatar_y, "S", 40, INK, "bold", anchor="center")
         name = get_settings().branding.assistant_name
-        name_y = avatar_y + size / 2 + self.S(30)
-        self.text(cx, name_y, name, 28, WHITE, "bold", anchor="center")
-        self.text(cx, name_y + self.S(30), self._call_status_line(), 14, CALL_GREY, anchor="center",
+        name_y = avatar_y + size / 2 + self.S(32)
+        self.text(cx, name_y, name, 30, WHITE, "bold", anchor="center")
+        self.text(cx, name_y + self.S(32), self._call_clock(), 15, CALL_GREY, anchor="center", tag="call_timer")
+
+        # the equalizer: one calm row of bars in the middle, with the status word under it
+        eq_y = name_y + self.S(96)
+        state["eq"] = (cx, eq_y)
+        self.c.delete("call_eq")
+        self._draw_call_wave()
+        self.text(cx, eq_y + self.S(EQ_MAX / 2 + 22), self._call_status_line(), 14, CALL_GREY, anchor="center",
                   tag="call_status_line")
 
-        # glass control bar
-        bar_w = min(self.S(500), w - self.S(260))
-        bar_h = self.S(104)
-        bar_box = (cx - bar_w / 2, y2 - self.S(40) - bar_h, cx + bar_w / 2, y2 - self.S(40))
-        if art:
-            local = tuple(round(v - o) for v, o in zip(bar_box, (x1, y1, x1, y1)))
-            radius = bar_h / 2
-            pad = max(8, round(radius * 0.6))  # call_art.glass adds this much room for the shadow
-            photo = self._call_photo(("glass", w, h, local),
-                                     lambda: call_art.glass(call_art.background(w, h), local, radius)[0])
-            self.c.create_image(round(x1 + local[0] - pad), round(y1 + local[1] - pad), anchor="nw", image=photo)
-        else:
-            self.rrect(*bar_box, bar_h / 2, fill="#f59a6c", outline="#fbc2a2", width=self.S(1.5))
-
-        # captions sit between the name and the glass bar
-        caption_top = name_y + self.S(66)
-        self._draw_captions(cx, caption_top, min(self.S(680), w - self.S(120)), bar_box[1] - self.S(20))
-        self._draw_call_controls(cx, (bar_box[1] + bar_box[3]) / 2 - self.S(10), x1, x2)
-
-        # your microphone orb, bottom-right with a generous margin
-        orb_r = self.S(40)
-        reach = orb_r + self.S(46)
-        ox, oy = x2 - self.S(40) - reach, y2 - self.S(40) - reach
-        state["orb"] = (ox, oy, orb_r)
-        self.circle(self.c, ox - orb_r, oy - orb_r, ox + orb_r, oy + orb_r, fill=WHITE, tags="call_orb")
-        self.text(ox, oy, initials(self.record), 20, NAVY, "bold", anchor="center", tag="call_orb")
-        if state.get("muted"):
-            br = self.S(15)
-            bx, by = ox + orb_r * 0.72, oy + orb_r * 0.72
-            self.circle(self.c, bx - br, by - br, bx + br, by + br, fill=CALL_RED, outline=WHITE,
-                        width=self.S(2), tags="call_orb")
-            self.draw_icon("mic", bx, by, self.S(15), WHITE, "call_orb_mic", bg=CALL_RED)
-            self.c.create_line(bx - self.S(7), by + self.S(7), bx + self.S(7), by - self.S(7), fill=WHITE,
-                               width=self.S(2), tags="call_orb")
-        self._draw_call_wave()
+        # three round buttons at the bottom, no bar behind them
+        controls_y = y2 - self.S(78)
+        caption_top = eq_y + self.S(EQ_MAX / 2 + 52)
+        self._draw_captions(cx, caption_top, min(self.S(620), w - self.S(120)), controls_y - self.S(52))
+        self._draw_call_controls(cx, controls_y, x1, x2)
 
         self._draw_silence_popup(x2, y1)
         self._update_silence_popup()
 
-    # ---- your voice meter -----------------------------------------------------------------
+    # ---- the equalizer -----------------------------------------------------------------------
 
     def _draw_call_wave(self):
-        """The bars around YOUR orb: longer when you speak louder (Sarah has no ring)."""
+        """A small centred equalizer. It follows YOUR voice while you talk and moves gently while
+        Sarah talks; when nobody is talking it rests as a row of dots. Also drives Sarah's mouth."""
         state = self.call_state
-        if "orb" not in state:  # the call screen hasn't been laid out yet
+        if "eq" not in state:  # the call screen hasn't been laid out yet
             return
-        ox, oy, r = state["orb"]
-        level = 0.0 if state.get("muted") else state.get("level", 0.0)
+        cx, cy = state["eq"]
+        t = self.call_elapsed()
+        if state.get("sarah_audio"):
+            level = 0.45 + 0.25 * math.sin(t * 9.0) * math.sin(t * 3.7)   # Sarah's voice: soft, steady motion
+        else:
+            level = 0.0 if state.get("muted") else min(1.0, state.get("level", 0.0) * 1.6)
         smooth = state.get("level_smooth", 0.0)
-        smooth = smooth + (level - smooth) * (0.55 if level > smooth else 0.18)  # fast up, slow down
+        smooth = smooth + (level - smooth) * (0.5 if level > smooth else 0.2)  # quick to rise, slow to settle
         state["level_smooth"] = smooth
-        phase = self.call_elapsed() * 3.1
-        inner = r + self.S(7)
-        for index in range(BAR_COUNT):
-            angle = 2 * math.pi * index / BAR_COUNT - math.pi / 2
-            ripple = 0.55 + 0.45 * math.sin(index * 0.83 + phase) * math.sin(index * 0.27 - phase * 0.6)
-            length = self.S(3) + smooth * self.S(42) * max(0.15, ripple)
-            coords = (ox + math.cos(angle) * inner, oy + math.sin(angle) * inner,
-                      ox + math.cos(angle) * (inner + length), oy + math.sin(angle) * (inner + length))
-            tag = f"call_bar_{index}"
+        gap, width = self.S(EQ_GAP), max(2, self.S(EQ_WIDTH))
+        middle = (EQ_BARS - 1) / 2
+        for index in range(EQ_BARS):
+            # taller in the middle, shorter at the edges, each bar wobbling a little on its own
+            shape = 1.0 - (abs(index - middle) / (middle + 1)) ** 1.6
+            wobble = 0.65 + 0.35 * math.sin(t * (5.0 + index * 0.9) + index * 1.7)
+            height = self.S(EQ_MIN) + smooth * self.S(EQ_MAX - EQ_MIN) * shape * wobble
+            x = cx + (index - middle) * (gap + width)
+            coords = (x, cy - height / 2, x, cy + height / 2)
+            tag = f"call_eq_{index}"
             if self.c.find_withtag(tag):
                 self.c.coords(tag, *coords)
             else:
-                self.c.create_line(*coords, fill=WHITE, width=max(1, self.S(2.6)), capstyle="round",
-                                   tags=("call_bars", tag))
-        # Sarah's mouth moves while she is speaking
+                self.c.create_line(*coords, fill=WHITE, width=width, capstyle="round", tags=("call_eq", tag))
         images = state.get("avatar_images")
         if images:
             # lip-sync: only while sound is actually playing, with a slightly irregular rhythm
-            t = self.call_elapsed()
             talking = state.get("sarah_audio") and (math.sin(t * 13.0) + 0.6 * math.sin(t * 7.3)) > 0.15
             self.c.itemconfigure("call_avatar", image=images[1 if talking else 0])
         self.c.itemconfigure("call_status_line", text=self._call_status_line())
@@ -230,7 +209,7 @@ class CallMixin:
     # ---- captions and controls ------------------------------------------------------------
 
     def _draw_captions(self, cx, top, width, bottom):
-        """The last two lines of the call, trimmed so they never run into the glass bar."""
+        """The last two lines of the call, trimmed so they never run into the buttons."""
         y = top
         for message in self.call_caption_lines()[-2:]:
             mine = message["role"] == "patient"
@@ -271,7 +250,7 @@ class CallMixin:
         self.text(cx + spacing, cy + self.S(44), self.t("call.end").capitalize(), 13, WHITE, anchor="center")
 
     def _draw_call_control(self, tag, cx, cy, icon, solid=False, red=False, action=None, crossed=False):
-        """A round button on the glass bar: frosted glass, solid white (on), or red (End)."""
+        """A round call button: frosted glass, solid white (on), or red (End)."""
         size = round(self.S(60))
         icon_colour = "#e05a2c" if solid else WHITE
         if self._art_ok():

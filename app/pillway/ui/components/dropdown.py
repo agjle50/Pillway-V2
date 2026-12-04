@@ -3,7 +3,7 @@
 import tkinter as tk
 
 from ...storage.patient_store import display_name
-from ..patient.manage_profiles import profile_completion
+from ..patient.manage_profiles import profile_completion, profile_next_step
 from ..theme import BORDER, BORDER_SOFT, HOVER, INK, NAVY, RED, TEXT_DARK, TEXT_MUTED, WHITE
 
 
@@ -162,7 +162,9 @@ class DropdownMixin:
         frame = self._open_popover(x, y, width)
 
         patient_id = self.patient_id if self.role == "patient" else self.selected_patient_id
-        progress = profile_completion(self.store.load(patient_id))
+        record = self.store.load(patient_id)
+        progress = profile_completion(record)
+        next_step = profile_next_step(record)
         top = tk.Frame(frame, bg=WHITE, padx=self.S(16), pady=self.S(14))
         top.pack(fill="x")
         title_row = tk.Frame(top, bg=WHITE)
@@ -180,6 +182,9 @@ class DropdownMixin:
             bar.delete("fill")
             bar.create_rectangle(0, 0, event.width * progress / 100, bar_h, fill=NAVY, outline="", tags="fill")
         bar.bind("<Configure>", draw_bar)
+        if next_step:
+            tk.Label(top, text=self.tr(next_step), bg=WHITE, fg=TEXT_MUTED, font=self.font(11),
+                     anchor="w").pack(fill="x", pady=(self.S(6), 0))
 
         self._menu_separator(frame)
         self._menu_row(frame, "Settings", lambda: self.go("Settings"))
@@ -199,8 +204,7 @@ class DropdownMixin:
                 self._menu_row(frame, name, action, INK, badge=badge, selected=current)
         self._menu_separator(frame)
         self._menu_row(frame, "Manage profiles", lambda: self.go("Manage profiles"))
-        if self.role == "pharmacist":
-            self._menu_row(frame, "Reset demo", self.reset_demo)
+        self._menu_row(frame, "Reset demo data", self.reset_demo)
         self._menu_separator(frame)
         self._menu_row(frame, "Log out", self.sign_out, color=RED)
         self._place_popover(frame)
@@ -244,5 +248,24 @@ class DropdownMixin:
         """Old canvas binding; the popover handles outside clicks itself."""
 
     def reset_demo(self):
+        """Put every demo patient back to a fresh, brand-new state (asks first: it can't be undone)."""
+        from tkinter import messagebox
+        if not messagebox.askyesno(self.tr("Reset demo data"),
+                                   self.tr("Start the demo over? All chats, answers, alerts and care plans are "
+                                           "erased and Maria is brand new again."), parent=self):
+            return
+        if getattr(self, "call_open", False):
+            self.close_call_preview()
+        elif getattr(self, "chat_open", False):
+            self._end_chat_session()
         self.store.reset_demo()
+        self.chat_open = self.call_open = False
+        self.intake_open = self.intake_later = False
+        self.intake_form = None
+        self.check_in_popup_dismissed = False
+        self.section, self.tab = "Dashboard", "Check up"
+        if self.role == "pharmacist":
+            self.doctor_workspace_open = False
+        self.refresh_record()
         self.flash("Demo reset: Maria is back to a fresh state.")
+        self.render()

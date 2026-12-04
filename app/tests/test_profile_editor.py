@@ -15,14 +15,17 @@ from pillway.ui.pharmacist.consult_pages import ConsultPagesMixin
 class ProfileEditorTests(unittest.TestCase):
     def test_completion_tracks_every_profile_editor_field(self):
         complete = {field: "filled" for field in COMPLETION_FIELDS}
-        self.assertEqual(profile_completion({"profile": complete}), 100)
-        self.assertEqual(profile_completion({"profile": {"first_name": "Alex", "last_name": "Lee"}}), 9)
+        everything = {"profile": complete, "intake": {"completed": True}, "care_plan": {"id": "x"}}
+        self.assertEqual(profile_completion(everything), 100)
+        self.assertEqual(profile_completion({"profile": complete}), 50)    # questionnaire + check-in still to do
+        self.assertEqual(profile_completion({"profile": complete, "intake": {"completed": True}}), 75)
+        self.assertEqual(profile_completion({"profile": {"first_name": "Alex", "last_name": "Lee"}}), 5)
 
     def test_seeded_maria_template_is_nearly_complete(self):
         seed_path = Path(__file__).resolve().parents[2] / "data" / "seed_patients.json"
         seed = json.loads(seed_path.read_text(encoding="utf-8"))["patients"]["maria"]
-        self.assertGreaterEqual(profile_completion(seed), 90)
-        self.assertLess(profile_completion(seed), 100)
+        self.assertGreaterEqual(profile_completion(seed), 40)   # details mostly there, nothing else done yet
+        self.assertLess(profile_completion(seed), 50)
 
     def test_seed_address_is_split_for_editing_and_reassembled(self):
         values = profile_form_values({

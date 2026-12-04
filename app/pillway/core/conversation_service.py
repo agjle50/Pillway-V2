@@ -21,6 +21,7 @@ from datetime import datetime
 from config import get_settings
 
 from ..ai.brain import Brain
+from .. import debug_log
 from ..storage import audit_log
 from ..storage.patient_store import PatientStore, new_id, now_iso
 from . import answer_parsing as parse
@@ -35,6 +36,42 @@ from .patient_summary import detect_changes
 
 MEMORY_EVERY_N_TURNS = 3   # refresh Sarah's compact memory every 3rd patient message
 # Sarah already asked how bad the symptom is (so the follow-up is not added twice)
+# What each check-in question is about, in words a question about it would contain (EN + FR).
+QUESTION_WORDS = {
+    "diet": r"eat|food|meal|diet|breakfast|lunch|dinner|supper|snack|plate|cook|manger|mangez|repas|aliment|nourriture|assiette",
+    "protein_limit": r"protein|kidney|protéin|rein",
+    "feet": r"feet|foot|toe|heel|sole|pied|orteil|talon",
+    "blood_sugar": r"sugar|glucose|mmol|reading|meter|glycémie|sucre|lecture",
+    "blood_pressure": r"pressure|\bbp\b|tension|pression",
+    "eyes": r"\beyes?\b|vision|eye exam|retina|optometrist|yeux|\bœil|\boeil|vue|optométriste",
+    "salt": r"salt|salty|sodium|packaged|canned|takeout|take-out|deli|sel\b|salé|sodium|emballé|conserve",
+    "activity": r"walk|exercise|active|activity|minutes|move|moving|weights|strength|resistance|gym|sport|"
+                r"marche|exercice|activité|bouger|poids|musculation",
+    "alcohol": r"drink|alcohol|beer|wine|liquor|spirits|alcool|bière|\bvin\b|verre|boisson",
+    "smoking": r"smok|cigarette|tobacco|vap|quit|fum|tabac|cesser|arrêter",
+    "low_sugar": r"\blows?\b|shaky|sweaty|hypo|dizzy|basse|tremblant|hypoglyc",
+    "mood": r"feel|mood|stress|down|cope|coping|overwhelm|humeur|sentez|moral|stress|déprim",
+    "barriers": r"hard|harder|hardest|get in the way|difficult|tough|stop you|barrier|difficile|empêche|obstacle",
+    "concerns": r"worr|concern|on your mind|bother|inquiet|préoccup|tracasse",
+    "goal": r"goal|work on|aim|focus on|objectif|travailler sur",
+}
+
+
+def last_question(reply):
+    """The last sentence of a reply that asks something (where Sarah's actual question is)."""
+    questions = re.findall(r"[^.?!\n]*\?", reply or "")
+    return questions[-1].strip() if questions else ""
+
+
+def asks_about(reply, question_id):
+    """True if Sarah's question in this reply is really about this check-in item (or we can't tell)."""
+    pattern = QUESTION_WORDS.get(question_id)
+    question = last_question(reply)
+    if not pattern or not question:
+        return True
+    return re.search(pattern, question, re.I) is not None
+
+
 SEVERITY_ASKED = re.compile(r"1 (?:to|and|à|et) 10|how bad|how severe|how strong|à quel point|sur 10|out of 10", re.I)
 
 
@@ -860,6 +897,13 @@ class ConversationService:
                     check["asked"] = True
             convo.pop("symptom_result", None)
             asking = talk.get("asking")
+            if asking and not asks_about(reply, asking):
+                # BUG FIX: Sarah asked a follow-up about weights but labelled it "alcohol", so the patient
+                # got alcohol answer buttons and their answer was filed as an alcohol answer ("we got
+                # our wires crossed"). A label that doesn't match her actual question is ignored.
+                debug_log.log("ai", "asking label ignored (doesn't match the question)", asking=asking,
+                              question=debug_log.snippet(last_question(reply)))
+                asking = None
             convo["last_asking"] = asking if asking in known and asking not in convo["answers"] else None
             index = next((n for n, q in enumerate(questions) if q["id"] == asking), None)
             payload = question_payload(record, index, lang) if index is not None else None

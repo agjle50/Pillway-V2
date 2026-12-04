@@ -376,6 +376,12 @@
     "Sarah is thinking…": "Sarah réfléchit…",
     "Speaking…": "Sarah parle…",
     "Listening": "Sarah vous écoute",
-    "Your mic is muted": "Votre micro est coupé"
+    "Your mic is muted": "Votre micro est coupé",
+    "Reset demo data": "Réinitialiser la démo",
+    "Start the demo over? All chats, answers, alerts and care plans are erased and Maria is brand new again.": "Recommencer la démo? Les conversations, réponses, alertes et plans de soins sont effacés et Maria repart à neuf.",
+    "Next: your health questionnaire": "Prochaine étape : votre questionnaire de santé",
+    "Next: your first check-in with Sarah": "Prochaine étape : votre premier suivi avec Sarah",
+    "Next: finish your profile details": "Prochaine étape : complétez votre profil",
+    "Demo reset: Maria is back to a fresh state.": "Démo réinitialisée : Maria repart à neuf."
   }
 }
