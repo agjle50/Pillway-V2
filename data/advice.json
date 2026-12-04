@@ -56,8 +56,8 @@
     "fr": "Merci, ces détails aideront votre pharmacien. Un pharmacien communiquera avec vous bientôt."
   },
   "possible_issue": {
-    "en": "Based on what you said, you may have {issue}, because {reason}. Your pharmacist will look at this with you.",
-    "fr": "D'après ce que vous dites, vous pourriez avoir {issue}, car {reason}. Votre pharmacien examinera cela avec vous."
+    "en": "That could be {issue}, since {reason}. Your pharmacist will go over it with you.",
+    "fr": "Ça pourrait être {issue}, puisque {reason}. Votre pharmacien en parlera avec vous."
   },
   "unsure_handoff": {
     "en": "I'm not sure about that one, and I don't want to guess. I've asked your pharmacist to get back to you.",

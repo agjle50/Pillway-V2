@@ -74,6 +74,12 @@ care_plan_thinking = "off"
 
 # Longest reply the AI may write (in "tokens", about 3/4 of a word each). Example: 900
 max_tokens = 2048
+# How varied Sarah's wording is: 0.0 = always the same, predictable wording; 1.0 = more varied and
+# chatty; above 1.2 can get odd. 0.7 sounds natural. (Has no effect while the model "thinks".)
+temperature = 0.7
+# The same for the safety check on every message. Keep it LOW (0.0 to 0.3) so the same message is
+# always judged the same way.
+safety_temperature = 0.2
 # Give up on an AI call after this many seconds, then use the offline reply. Example: 20
 timeout_seconds = 20
 # How many times to retry a failed AI call (0 to 3). Example: 1

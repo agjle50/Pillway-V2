@@ -38,7 +38,11 @@ def read_key_file(root):
     path = Path(root) / KEY_FILE
     if not path.exists():
         return ""
-    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+    raw = path.read_bytes()
+    # Windows editors may save with a BOM, or as UTF-16 (PowerShell's `echo key > API_KEY.txt`)
+    encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    for line in raw.decode(encoding, errors="ignore").splitlines():
+        line = line.replace("\ufeff", "").replace("\x00", "")
         if line.strip() and not line.strip().startswith("#"):
             return clean_key(line)
     return ""
@@ -154,7 +158,7 @@ def clean_key(value):
     value = (value or "").strip().strip('"').strip("'").strip()
     if value.lower().startswith("bearer "):
         value = value[7:].strip()
-    return "".join(value.split())
+    return "".join(value.split()).replace("\ufeff", "").replace("\x00", "")
 
 
 def find_api_keys(root, values, env):
@@ -164,9 +168,15 @@ def find_api_keys(root, values, env):
     variable) or .env used to beat the key you saved in the app, so an old key silently won.
     Now the key saved in the app (API_KEY.txt) comes first.
     """
+    provider = values["ai"]["provider"]
     names = list(dict.fromkeys(filter(None, [values["ai"]["api_key_env_var"],
-                                             PROVIDER_ENV_VARS.get(values["ai"]["provider"], ""),
+                                             PROVIDER_ENV_VARS.get(provider, ""),
                                              *PROVIDER_ENV_VARS.values()])))
+    if provider == "openai_compatible":
+        # BUG FIX: a leftover DEEPSEEK_API_KEY / GEMINI_API_KEY was sent to the other company.
+        # Only AI_API_KEY (or a variable you named yourself in api_key_env_var) is used for it.
+        other = {name for p, name in PROVIDER_ENV_VARS.items() if p != provider}
+        names = [PROVIDER_ENV_VARS[provider]] + [n for n in names if n not in other and n != PROVIDER_ENV_VARS[provider]]
     found = []
     if read_key_file(root):
         found.append((read_key_file(root), KEY_FILE))

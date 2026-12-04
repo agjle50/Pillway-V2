@@ -115,8 +115,12 @@ class AIClient:
         timeout = (min(ai.timeout_seconds, CALL_TIMEOUT_SECONDS) if job == "call" else
                    max(ai.timeout_seconds, CARE_PLAN_TIMEOUT_SECONDS) if job == "care_plan" else None)
         max_tokens = ai.max_tokens + (THINKING_TOKENS if thinking not in ("off", "minimal") else 0)
+        # temperature: how varied the wording is. The safety check uses its own, lower value so it
+        # judges the same message the same way every time.
+        temperature = ai.safety_temperature if job == "flag" else ai.temperature
         return {"model": model, "system": system_text, "contents": user_text,
-                "max_output_tokens": max_tokens, "thinking_level": thinking, "timeout_seconds": timeout}
+                "max_output_tokens": max_tokens, "thinking_level": thinking, "timeout_seconds": timeout,
+                "temperature": temperature}
 
     def complete(self, job, system_text, user_text, schema, profile=None):
         """Ask the AI and return (clean_json, status). status is "ok" or "unavailable"."""
@@ -160,10 +164,22 @@ class AIClient:
         self._log_timing(job, started, "error")
         print(f"[AI] {job} failed after {round(time.monotonic() - started, 1)}s: {reason}")
 
+    def test_connection(self):
+        """One real request, built exactly like Sarah's (JSON answer, temperature, normal length).
+        Raises the AI service's error if it fails (BUG FIX: the old 16-token plain-text test said
+        "Connected" for services that then rejected every real request)."""
+        request = self.build_request("chat", 'Answer ONLY with JSON: {"ok": true}', "Are you there?")
+        text = self._send(request)
+        if "{" not in text:
+            raise ValueError("the AI answered, but not in the JSON format Sarah needs (check json_mode in settings.toml)")
+        return text
+
     def _send(self, request):
         config = {"system_instruction": request["system"], "max_output_tokens": request["max_output_tokens"],
                   "response_mime_type": "application/json",
                   "thinking_config": {"thinking_level": request["thinking_level"]}}
+        if request.get("temperature") is not None:
+            config["temperature"] = request["temperature"]
         if request.get("timeout_seconds"):
             config["http_options"] = {"timeout": int(request["timeout_seconds"] * 1000)}
         try:

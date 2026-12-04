@@ -139,7 +139,9 @@ class NeverPresumeTests(unittest.TestCase):
         checklist = self.service._checklist(record)
         self.assertFalse(checklist["questionnaire_done"])
         self.assertEqual(checklist["already_in_questionnaire"], {})
-        self.assertEqual(self.service._facts(record), {})
+        facts = self.service._facts(record)
+        self.assertNotIn("last_blood_pressure", facts)                    # no demo numbers
+        self.assertIn("UNKNOWN", facts["protein_target_grams_per_day"])   # and no made-up gram number
 
     def test_skipping_weight_removes_the_old_value_and_is_marked_private(self):
         record, _ = self.service.submit_intake("maria", {**GOOD_FORM, "weight": "", "height": ""})
@@ -493,10 +495,11 @@ class JudgeFeedbackTests(unittest.TestCase):
         record = self.service.handle_message("maria", "my head hurts really bad, it's the worst ever")
         self.assertTrue([f for f in record["flags"] if f["status"] == "open"])
 
-    def test_an_emergency_gets_911_not_a_pharmacist_flag(self):
+    def test_an_emergency_gets_911_and_the_pharmacist_sees_it(self):
         record = self.service.handle_message("maria", "I have chest pain")
         self.assertIn("911", record["messages"][-1]["text"])
-        self.assertEqual(record["flags"], [])
+        self.assertEqual([(f["topic"], f["tier"]) for f in record["flags"]], [("chest pain", 1)])
+        self.assertIn("911", record["flags"][0]["ai_reason"])
         self.assertTrue(record["emergency_log"])
 
     def test_a_foot_sore_still_reaches_the_pharmacist_at_once(self):
@@ -549,3 +552,32 @@ class TaskTests(unittest.TestCase):
         self.assertIn("Stretch for 5 minutes", labels)
         self.assertFalse(any("metformin" in l.lower() for l in labels))
         self.assertNotIn("Drink water", labels)                        # no valid time
+
+
+class HumanTextTests(unittest.TestCase):
+    def test_no_em_or_en_dashes_reach_the_patient(self):
+        from pillway.core.text_style import humanize
+        self.assertEqual(humanize("Okay — that's a good number to know."), "Okay, that's a good number to know.")
+        self.assertEqual(humanize("Aim for 6–8 hours"), "Aim for 6-8 hours")
+        self.assertEqual(humanize("It's fine—really."), "It's fine, really.")
+        self.assertEqual(humanize("Got it —."), "Got it.")
+        self.assertNotIn("—", humanize("A — B — C"))
+
+    def test_every_message_sarah_adds_is_cleaned(self):
+        use_temp_settings()
+        service = ConversationService()
+        record = service.store.update("maria", lambda r: service._add_sarah(r, "Okay — and your sugar?", quick=["Yes — fine"]))
+        self.assertEqual(record["messages"][-1]["text"], "Okay, and your sugar?")
+        self.assertEqual(record["messages"][-1]["quick"], ["Yes, fine"])
+
+
+class NoMadeUpNumbersTests(unittest.TestCase):
+    def test_without_a_weight_sarah_is_told_not_to_give_grams_of_protein(self):
+        use_temp_settings()
+        service = ConversationService()
+        record, _ = service.submit_intake("maria", {**GOOD_FORM, "weight": "", "height": ""})
+        facts = service._facts(record)
+        self.assertIn("Never give a number of grams", facts["protein_target_grams_per_day"])
+        self.assertIn("not written yet", facts["care_plan"])
+        record, _ = service.submit_intake("maria", GOOD_FORM)            # 92 kg
+        self.assertTrue(service._facts(record)["protein_target_grams_per_day"].startswith("74 to 92"))

@@ -20,7 +20,8 @@ from .demo_mode import DemoBrain
 
 # Sarah's instructions are plain text files that anyone on the team can edit (no code):
 # see ai_instructions/README.md. The folder is set by [ai] instructions_folder in settings.toml.
-INSTRUCTION_FILES = {"rules": "sarah_rules.md", "conversation": "conversation.md", "safety": "safety_check.md",
+INSTRUCTION_FILES = {"rules": "sarah_rules.md", "conversation": "conversation.md", "chat": "chat.md",
+                     "call": "call.md", "safety": "safety_check.md",
                      "care_plan": "care_plan.md", "recap": "pharmacist_recap.md", "memory": "memory.md",
                      "health_profile": "health_profile.md", "translate": "translate.md"}
 
@@ -30,8 +31,29 @@ def instructions_folder():
 
 
 def instructions(name):
-    """The text of one instruction file (read fresh, so edits apply the next time the AI is asked)."""
-    return (instructions_folder() / INSTRUCTION_FILES[name]).read_text(encoding="utf-8")
+    """The text of one instruction file (read fresh, so edits apply the next time the AI is asked).
+
+    Forgiving on purpose, because people edit these by hand: a file saved by a Windows editor in
+    "ANSI" still reads, and a file missing from a custom folder falls back to ai_instructions/.
+    """
+    path = instructions_folder() / INSTRUCTION_FILES[name]
+    if not path.exists():
+        fallback = get_settings().path("ai_instructions") / INSTRUCTION_FILES[name]
+        debug_log.log("ai", f"{path} not found: using {fallback}")
+        path = fallback
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace")
+
+
+def fill(text, **values):
+    """Put values into {name} slots. Unlike str.format, a stray { or } someone typed in an
+    instruction file is left alone instead of crashing every reply."""
+    for key, value in values.items():
+        text = text.replace("{" + key + "}", str(value))
+    return text.replace("{{", "{").replace("}}", "}")
 
 
 def _examples():
@@ -42,18 +64,25 @@ def system_prompt(lang="en"):
     settings = get_settings()
     legacy = "\n".join(f"- {branch['topic']}: {branch['response']}" for branch in MEDICAL_KEYWORDS)
     legacy += "\n" + "\n".join(f"- {label}: {text}" for label, text in CARE_PLAN_REFERENCE)
-    text = instructions("rules").format(
+    text = fill(instructions("rules"),
         assistant=settings.branding.assistant_name, pharmacy=settings.branding.pharmacy_name,
         language="French (Canada)" if lang == "fr" else "English", legacy_guidance=legacy)
     return text + "\n\n# Worked examples\n\n" + _examples()
 
 
-def conversation_system_prompt(lang="en"):
-    """Natural mode: the same persona and hard rules, but Sarah writes the whole reply."""
+def conversation_system_prompt(lang="en", channel="chat"):
+    """Natural mode: the same persona and hard rules, but Sarah writes the whole reply.
+
+    The shared conversation instructions (conversation.md) get the channel's own instructions added:
+    chat.md for a chat, call.md for a phone call (different length and style for each).
+    """
     full = system_prompt(lang)
     head = full.split("# Your job in each turn")[0]
     tail = full.split("# Existing Sarah guidance", 1)[1] if "# Existing Sarah guidance" in full else ""
     job = instructions("conversation").replace("{{", "{").replace("}}", "}")
+    channel_text = instructions("call" if channel == "call" else "chat").strip()
+    marker = "Answer ONLY with JSON in this exact shape"
+    job = job.replace(marker, channel_text + "\n\n" + marker, 1) if marker in job else job + "\n\n" + channel_text
     return head + job + "\n\n# Existing Sarah guidance" + tail
 
 
@@ -146,7 +175,7 @@ class Brain:
                 f"messages were in another language).\n\n"
                 f"<patient_message>\n{redact_text(text, record['profile'])}\n</patient_message>")
         job = "call" if channel == "call" else "chat"
-        data, status = self.client.complete(job, conversation_system_prompt(record["language"]), user, "converse",
+        data, status = self.client.complete(job, conversation_system_prompt(record["language"], channel), user, "converse",
                                             profile=record["profile"])
         if status == OK:
             data["reply"] = restore_name(data["reply"], record["profile"])
@@ -181,20 +210,24 @@ class Brain:
         debug_log.log("profile", "AI suggested areas", areas=[a["area"] for a in data["areas"]])
         return data["areas"]
 
-    def translate_messages(self, items, lang):
+    def translate_messages(self, items, lang, profile=None):
         """Translate Sarah's earlier messages when the patient switches language.
 
         items: [{"id", "text", "quick": [...]}]. Returns {id: {"text", "quick"}} or None (no AI).
+        profile: the patient's profile, so their name is taken out before the AI sees the text and put
+        back afterwards (BUG FIX: the name was sent to the AI company).
         """
         if not self.live or not items:
             return None
         target = "Canadian French" if lang == "fr" else "English"
         system = instructions("translate").replace("{target}", target)
         user = json.dumps({"messages": items}, ensure_ascii=False)
-        data, status = self.client.complete("memory", system, user, "translate")
+        data, status = self.client.complete("memory", system, user, "translate", profile=profile)
         if status != OK:
             return None
-        return {t["id"]: {"text": t["text"], "quick": t.get("quick") or []} for t in data["translations"]}
+        return {t["id"]: {"text": restore_name(t["text"], profile),
+                          "quick": [restore_name(q, profile) for q in t.get("quick") or []]}
+                for t in data["translations"]}
 
     def flag_check(self, record, text, layer1):
         if not get_settings().ai.ai_safety_layer_enabled:

@@ -33,6 +33,8 @@ SCHEMA = {
         "thinking_level": ("off", str, ["off", "low", "medium", "high"]),
         "care_plan_thinking": ("off", str, ["off", "low", "high"]),
         "max_tokens": (2048, int, (100, 8000)),
+        "temperature": (0.7, float, (0.0, 2.0)),
+        "safety_temperature": (0.2, float, (0.0, 2.0)),
         "timeout_seconds": (20, int, (3, 120)),
         "retries": (1, int, (0, 3)),
         "demo_mode": (False, bool, None),

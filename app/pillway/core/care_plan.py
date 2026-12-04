@@ -165,6 +165,11 @@ def ai_value_ok(line_id, value):
     return bool(check and check(str(value)))
 
 
+def _humanize(value):
+    from .text_style import humanize
+    return humanize(value) if isinstance(value, str) else value
+
+
 def _has(record, word):
     return word in " ".join(record["profile"].get("conditions", [])).lower()
 
@@ -233,8 +238,9 @@ def build_draft(record, ai_plan, source):
             goals = [g for g in ai_plan.get("smart_goals", []) if isinstance(g, dict) and g.get("en")][:3]
             from_ai = bool(goals) and source == "ai"
             for index, goal in enumerate(goals or rule_goals(record)):
-                lines.append(_line({"id": f"goal_{index}", "kind": "smart_goal", "en": goal["en"],
-                                    "fr": goal.get("fr") or goal["en"]}, ai=from_ai, needs_review=True,
+                from .text_style import humanize
+                lines.append(_line({"id": f"goal_{index}", "kind": "smart_goal", "en": humanize(goal["en"]),
+                                    "fr": humanize(goal.get("fr") or goal["en"])}, ai=from_ai, needs_review=True,
                                    note="SMART goal written by the AI from the patient's answers." if from_ai
                                    else "SMART goal from the backup rules."))
         elif sid == "targets":
@@ -252,7 +258,8 @@ def build_draft(record, ai_plan, source):
                                   value=str(ai["value"])[:20])
                     ai = None
                 if ai and str(ai.get("value", "")).strip() and base["kind"] == "suggested":
-                    value, reason = str(ai["value"]).strip()[:60], str(ai.get("reason") or reason)[:200]
+                    from .text_style import humanize
+                    value, reason = humanize(str(ai["value"]).strip()[:60]), humanize(str(ai.get("reason") or reason)[:200])
                     value_fr = ""
                 suggested = base["kind"] == "suggested" and bool(value)   # empty = the pharmacist sets it
                 lines.append(_line(base, value=value, value_fr=value_fr, suggested=suggested,
@@ -300,7 +307,8 @@ def build_draft(record, ai_plan, source):
         "goals": [goal] if goal else [],
         "protein_target": record["profile"].get("protein_target", ""),
         "sections": sections,
-        "barriers": ai_plan.get("barrier_plans", []),
+        "barriers": [{k: _humanize(v) for k, v in b.items()} for b in ai_plan.get("barrier_plans", [])
+                     if isinstance(b, dict)],
         "ai_tasks": [t for t in ai_plan.get("tasks", []) if isinstance(t, dict)][:6],
         "approved_by": None, "approved_at": None, "change_requests": [],
     }

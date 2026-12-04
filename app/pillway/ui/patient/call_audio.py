@@ -66,7 +66,15 @@ def lock_voice(state, lang):
 
     def work():
         name = tts.choose_voice(lang, check=lambda candidate: voice_works(candidate, lang))
-        state.setdefault("voice", name)          # a reply that came first already locked one
+        if state.get("lang", lang) != lang:      # the patient switched language meanwhile: a new test runs
+            return
+        # A reply that came before the test ended locked a voice WITHOUT testing it. If the test
+        # chose another one, the untested voice doesn't work: use the tested one (BUG FIX: a broken
+        # voice stayed locked for the whole call, so every reply was captions only).
+        if "voice" not in state or state.pop("voice_untested", False):
+            if state.get("voice") and state["voice"] != name:
+                debug_log.log("call", f"{state['voice']} voice failed its test: switching to {name or 'captions'}")
+            state["voice"] = name
         debug_log.log("call", f"Sarah's voice for this call: {state['voice'] or 'none (captions only)'}")
         for line in FILLERS.get(lang, FILLERS["en"])[1:]:
             try:
@@ -76,6 +84,7 @@ def lock_voice(state, lang):
                     natural_voice.synthesize_fast(natural_voice.speech_text(line, lang), lang)
             except Exception:
                 pass
+    state["lang"] = lang
     threading.Thread(target=work, daemon=True).start()
 
 
@@ -341,10 +350,13 @@ class CallAudioMixin:
             state["heard"] = []
         apply_mic_gate(self)          # close the mic NOW, before any sound comes out
         tail = echo_tail(self)
+        lang = self.lang
         started = time.monotonic()
         debug_log.log("voice", "speaking", reply=token, words=len(text.split()))
 
         def playing(value):
+            if value:
+                state["voice_failures"] = 0
             if state.get("speak_token") == token:
                 state["sarah_audio"] = value
                 debug_log.log("voice", "sound " + ("playing" if value else "paused"), reply=token)
@@ -361,19 +373,29 @@ class CallAudioMixin:
                           mic_back_in=f"{tail}s")
 
         def failed(message):
-            debug_log.log("voice", "ERROR: this reply is shown as captions only (voice kept, not switched)",
+            debug_log.log("voice", "ERROR: this reply is shown as captions only",
                           text=debug_log.snippet(message))
             self._background_errors.append("Sarah's voice is slow right now: her reply is on screen.")
+            # Two replies in a row with no sound: this voice is broken, not slow. Switch ONCE to the
+            # next working voice, so the rest of the call isn't silent.
+            state["voice_failures"] = state.get("voice_failures", 0) + 1
+            if state["voice_failures"] >= 2 and not state.get("voice_switched"):
+                from ...voice import tts
+                others = [v for v in tts.usable_voices(lang) if v != state.get("voice")]
+                if others:
+                    debug_log.log("call", f"{state.get('voice')} voice keeps failing: using {others[0]} from now on")
+                    state["voice"], state["voice_switched"], state["voice_failures"] = others[0], True, 0
 
         if "voice" not in state:      # the background test hasn't finished: lock the best usable voice now
             from ...voice import tts
             usable = tts.usable_voices(self.lang)
             state["voice"] = usable[0] if usable else ""
+            state["voice_untested"] = True     # the test may still replace it (see lock_voice)
             debug_log.log("call", f"Sarah's voice for this call: {state['voice'] or 'none'} (locked before the test ended)")
         if not state["voice"]:
             done()
             return
-        speak(text, self.lang, on_done=done, on_playing=playing, on_error=failed, voice=state["voice"])
+        speak(text, lang, on_done=done, on_playing=playing, on_error=failed, voice=state["voice"])
 
     def _send_call_text(self, text):
         debug_log.log("call", "sent to Sarah", text=debug_log.snippet(text))

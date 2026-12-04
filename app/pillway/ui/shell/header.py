@@ -110,7 +110,16 @@ class HeaderMixin:
         return bool(self.notifications)
 
     def set_language(self, lang):
+        changed = lang != self.lang
         self.lang = lang
+        call = getattr(self, "call_state", None)
+        if changed and call and call.get("started"):
+            # BUG FIX: the call kept its English-only voice, so Sarah went silent after switching
+            # to French. Choose (and lock) one voice for the new language.
+            from ..patient.call_audio import lock_voice
+            for key in ("voice", "voice_untested", "voice_failures", "voice_switched"):
+                call.pop(key, None)
+            lock_voice(call, lang)
         if self.role == "patient":
             self.service.set_language(self.patient_id, lang)
             if self.service.brain.live:      # translate the chat so far, in the background
