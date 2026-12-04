@@ -6,6 +6,7 @@ Order of a normal reply: what I updated -> side-effect note -> advice paragraph 
 Sentences that matter for safety are added here by code, so the AI can't leave them out.
 """
 
+import re
 from .content import advice
 from .output_guard import SAFE_FALLBACK, check_reply
 from .patient_summary import describe_updates
@@ -70,16 +71,24 @@ def build(record, plan, ai_result, flag_decision=None, ask_specifics=False):
 
 
 def build_tier1(record, flag_decision, possible_issues=()):
-    """The urgent reply: thank, ask for specifics, say a pharmacist will contact them, 911 line."""
+    """The urgent reply, said as ONE person: "sent it to your pharmacist", one short question, 911 line.
+
+    BUG FIX ("two Sarahs"): it used to glue five blocks together, including the AI's note for the
+    pharmacist ("may be X, since the patient reports...") and two different "your pharmacist will
+    contact you" lines. The possible issue is still saved for the pharmacist (statements), just not
+    read out to the patient.
+    """
     lang = record["language"]
+    statements = [{"issue": issue["issue"], "reason": issue["reason"],
+                   "statement": advice("possible_issue", lang, issue=issue["issue"], reason=issue["reason"])}
+                  for issue in list(possible_issues)[:1]]
     parts = [advice("tier1_intro", lang)]
-    statements = []
-    for issue in list(possible_issues)[:1]:
-        statement = advice("possible_issue", lang, issue=issue["issue"], reason=issue["reason"])
-        statements.append({"issue": issue["issue"], "reason": issue["reason"], "statement": statement})
-        parts.append(statement)
-    if flag_decision.get("ask_next"):
-        parts.append(flag_decision["ask_next"])
+    ask = (flag_decision.get("ask_next") or "").strip()
+    if ask:   # ONE question, like a person would ask (the list of four sounded like a form)
+        first = re.match(r"[^?]*\?", ask)
+        ask = first.group(0).strip() if first else ask
+        if len(ask.split()) <= 25:
+            parts.append(ask)
     parts.append(advice("tier1_suffix", lang))
     return _join(parts), statements
 

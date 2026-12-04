@@ -5,10 +5,9 @@ history signs in, from the Tasks tab ("Complete your health questionnaire"), and
 patient tries to start a chat or call before doing it.
 Logic (checking, saving, the health profile) lives in core/intake.py; this file only draws.
 
-Layout: title + subtitle, a privacy note, then two columns of white cards:
-  left  = Weight and height (optional) and Blood pressure
-  right = Tobacco
-and the buttons "Do this later" / "Save and continue" at the bottom right.
+Layout: ONE question per screen (conditions, weight and height, blood pressure, tobacco) with
+"Question N of 4" and a progress bar, "Back" / "Next" (last one: "Save and continue"), and
+"Do this later". The privacy note is shown before the first question.
 """
 
 import tkinter as tk
@@ -33,6 +32,7 @@ class IntakeMixin:
 
     def open_intake(self):
         self.intake_open = True
+        self.intake_step = 0
         self.intake_errors = {}
         self._intake_prefill()
         debug_log.log("intake", "questionnaire opened", patient=self.patient_id)
@@ -111,58 +111,87 @@ class IntakeMixin:
 
     # ---- drawing -----------------------------------------------------------------------------
 
+    # One question per screen, so it never feels like a long form (team feedback).
+    # (key, card title, drawing method, the error keys that belong to this step)
+    STEPS = (("conditions", "Your conditions", "_draw_conditions", ("conditions",)),
+             ("weight", "Weight and height", "_draw_weight_height", ("weight", "height")),
+             ("bp", "Blood pressure", "_draw_blood_pressure", ("checks_bp", "bp")),
+             ("tobacco", "Tobacco", "_draw_tobacco", ("tobacco", "readiness")))
+
     def draw_intake(self, px1, py1, px2, py2):
-        form = self._intake_state()
+        self._intake_state()
         errors = self.intake_errors
-        x1, x2 = px1 + self.S(44), px2 - self.S(44)
+        step = max(0, min(getattr(self, "intake_step", 0), len(self.STEPS) - 1))
+        key, title, method, _keys = self.STEPS[step]
+        width = min(self.S(720), px2 - px1 - self.S(88))
+        x1 = (px1 + px2) / 2 - width / 2
+        x2 = x1 + width
         y = py1 + self.S(30)
         self.text(x1, y + self.S(14), "Your health questionnaire", 26, INK, "bold")
-        self.text(x1, y + self.S(48), "About 3 minutes. Your answers help Sarah ask you the right questions "
-                                      "instead of guessing.", 14, TEXT_MUTED)
+        self.text(x1, y + self.S(48), "4 short questions, one at a time. Your answers help Sarah ask you the "
+                                      "right questions instead of guessing.", 14, TEXT_MUTED)
         y += self.S(76)
 
-        # privacy note
-        note_h = self.S(66)
-        self.rrect(x1, y, x2, y + note_h, self.S(10), fill=SOFT_BLUE, outline=SOFT_BLUE)
-        self.draw_icon("lock", x1 + self.S(30), y + note_h / 2, self.S(22), NAVY, None, bg=SOFT_BLUE)
-        self.c.create_text(
-            x1 + self.S(56), y + note_h / 2, anchor="w", fill=INK, width=x2 - x1 - self.S(80),
-            font=self.font(13),
-            text=self.tr("Your privacy: Sarah doesn't save everything you tell her. She only keeps the medical "
-                         "details that matter for your care, and shares them only with your Pillway pharmacist "
-                         "and care team. In an emergency, call 911."))
-        y += note_h + self.S(18)
+        if step == 0:   # privacy note, once, before the first question
+            note = self.c.create_text(
+                x1 + self.S(56), y + self.S(14), anchor="nw", fill=INK, width=x2 - x1 - self.S(80),
+                font=self.font(13),
+                text=self.tr("Your privacy: Sarah doesn't save everything you tell her. She only keeps the medical "
+                             "details that matter for your care, and shares them only with your Pillway pharmacist "
+                             "and care team. In an emergency, call 911."))
+            bottom = self.c.bbox(note)[3] + self.S(14)
+            box = self.rrect(x1, y, x2, bottom, self.S(10), fill=SOFT_BLUE, outline=SOFT_BLUE)
+            self.c.tag_lower(box, note)
+            self.draw_icon("lock", x1 + self.S(30), (y + bottom) / 2, self.S(22), NAVY, None, bg=SOFT_BLUE)
+            y = bottom + self.S(18)
 
-        gap = self.S(22)
-        mid = (x1 + x2) / 2
-        left = (x1, mid - gap / 2)
-        right = (mid + gap / 2, x2)
-        bottom_limit = py2 - self.S(96)
+        # progress: "Question 2 of 4" and a bar
+        self.text(x1, y, f"Question {step + 1} of {len(self.STEPS)}", 13, TEXT_MUTED, "bold")
+        bar_y = y + self.S(24)
+        self.rrect(x1, bar_y, x2, bar_y + self.S(8), self.S(4), fill=SURFACE_HIGH, outline=SURFACE_HIGH)
+        self.rrect(x1, bar_y, x1 + (x2 - x1) * (step + 1) / len(self.STEPS), bar_y + self.S(8), self.S(4),
+                   fill=RED, outline=RED)
+        y = bar_y + self.S(26)
 
-        # left column: weight/height card, then blood pressure card
-        ly = self._intake_card(left, y, "Weight and height", self._draw_weight_height)
-        ly = self._intake_card(left, ly + gap, "Blood pressure", self._draw_blood_pressure)
-        # right column: conditions, then tobacco
-        ry = self._intake_card(right, y, "Your conditions", self._draw_conditions)
-        ry = self._intake_card(right, ry + gap, "Tobacco", self._draw_tobacco)
-        content_bottom = max(ly, ry)
+        bottom = self._intake_card((x1, x2), y, title, getattr(self, method))
 
-        # buttons
-        by = max(content_bottom + self.S(20), min(bottom_limit, py2 - self.S(84)))
-        bh, bw = self.S(52), self.S(220)
+        # buttons: "Do this later" on the left; "Back" and "Next" / "Save and continue" on the right
+        by, bh = bottom + self.S(24), self.S(52)
         if errors:
-            self.text(x1, by + bh / 2, "Please check the answers marked in red.", 14, RED_TEXT, "bold")
-        save_x1 = x2 - bw
-        self.rrect(save_x1, by, x2, by + bh, self.S(8), fill=RED, outline=RED, tags="intake_save")
-        self.text((save_x1 + x2) / 2, by + bh / 2, "Save and continue", 16, WHITE, "bold", anchor="center",
-                  tag="intake_save")
-        self.clickable("intake_save", self.submit_intake)
-        later_x2 = save_x1 - self.S(14)
-        self.rrect(later_x2 - bw, by, later_x2, by + bh, self.S(8), fill=WHITE, outline=BORDER,
-                   width=self.S(1.4), tags="intake_later")
-        self.text(later_x2 - bw / 2, by + bh / 2, "Do this later", 16, INK, "bold", anchor="center",
-                  tag="intake_later")
+            by = self._wrapped(x1, x2, by, "Please check the answer marked in red.", 14, RED_TEXT, "bold") + self.S(12)
+        last = step == len(self.STEPS) - 1
+        next_w = self.S(220 if last else 160)
+        self.rrect(x2 - next_w, by, x2, by + bh, self.S(8), fill=RED, outline=RED, tags="intake_save")
+        self.text(x2 - next_w / 2, by + bh / 2, "Save and continue" if last else "Next", 16, WHITE, "bold",
+                  anchor="center", tag="intake_save")
+        self.clickable("intake_save", self.submit_intake if last else self.intake_next)
+        if step > 0:
+            back_x2 = x2 - next_w - self.S(12)
+            self.rrect(back_x2 - self.S(120), by, back_x2, by + bh, self.S(8), fill=WHITE, outline=BORDER,
+                       width=self.S(1.4), tags="intake_back")
+            self.text(back_x2 - self.S(60), by + bh / 2, "Back", 16, INK, "bold", anchor="center", tag="intake_back")
+            self.clickable("intake_back", self.intake_back)
+        self.text(x1, by + bh / 2, "Do this later", 15, TEXT_MUTED, "bold", anchor="w", tag="intake_later")
         self.clickable("intake_later", self.intake_do_later)
+
+    def intake_next(self):
+        """Check only this question's answer, then show the next question."""
+        form = dict(self._intake_state())
+        form.update({name: var.get() for name, var in self.intake_vars.items()})
+        _clean, errors = intake.validate(form, self.lang)
+        step = getattr(self, "intake_step", 0)
+        mine = {k: v for k, v in errors.items() if k in self.STEPS[step][3]}
+        self.intake_errors = mine
+        if not mine:
+            self.intake_step = step + 1
+            self.page_scroll = 0
+        self.render()
+
+    def intake_back(self):
+        self.intake_errors = {}
+        self.intake_step = max(0, getattr(self, "intake_step", 0) - 1)
+        self.page_scroll = 0
+        self.render()
 
     def _intake_card(self, column, top, title, body):
         """A white Pillway card with a title; body(x1, x2, y) draws inside and returns its bottom."""
@@ -357,8 +386,11 @@ class IntakeMixin:
         record, errors = self.service.submit_intake(self.patient_id, form, self.lang)
         self.intake_errors = errors
         if errors:
+            self.intake_step = next((n for n, step in enumerate(self.STEPS) if set(step[3]) & set(errors)),
+                                    getattr(self, "intake_step", 0))
             self.render()
             return
+        self.intake_step = 0
         self.record = record
         self.intake_open = False
         self.intake_form = None

@@ -24,7 +24,7 @@ class PatientDashboardMixin:
 
     def draw_sheet(self, x1, y1, x2, y2):
         """The white content panel with a thin border (Pillway's card style)."""
-        self.c.create_rectangle(x1, y1, x2, y2, fill=WHITE, outline=BORDER)
+        self.c.create_rectangle(x1, y1, x2, y2, fill=WHITE, outline=BORDER, tags="sheet")
 
     def draw_chat_fab(self):
         """Round red chat button in the bottom-right corner: opens the chat with Sarah."""

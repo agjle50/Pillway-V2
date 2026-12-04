@@ -163,3 +163,178 @@ class CallVoiceTests(unittest.TestCase):
         state = {"voice": "deepseek"}          # already chosen by an earlier test: keep it
         self._run_lock(state, "microsoft")
         self.assertEqual(state["voice"], "deepseek")
+
+
+class OpenAIModelTests(unittest.TestCase):
+    def _client(self, sent, fail_first=None):
+        from pillway.ai.deepseek import DeepSeekClient
+        client = DeepSeekClient("key", base_url="https://api.openai.com/v1", deepseek_thinking=False)
+
+        def post(body, timeout):
+            sent.append(body)
+            if fail_first and len(sent) == 1:
+                raise RuntimeError(fail_first)
+            return {"choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]}
+        client.post = post
+        return client
+
+    def test_newer_openai_models_get_max_completion_tokens_and_no_temperature(self):
+        sent = []
+        self._client(sent).generate_content("gpt-5-mini", "hi", {"max_output_tokens": 500, "temperature": 0.7})
+        self.assertEqual(sent[0].get("max_completion_tokens"), 500)
+        self.assertNotIn("max_tokens", sent[0])
+        self.assertNotIn("temperature", sent[0])
+
+    def test_older_models_keep_temperature_but_retry_if_the_service_refuses_it(self):
+        sent = []
+        self._client(sent).generate_content("gpt-4o-mini", "hi", {"max_output_tokens": 500, "temperature": 0.7})
+        self.assertEqual((sent[0]["max_tokens"], sent[0]["temperature"]), (500, 0.7))
+        sent = []
+        self._client(sent, "400 the request was not in the right format: Unsupported parameter: 'max_tokens'") \
+            .generate_content("some-new-model", "hi", {"max_output_tokens": 500, "temperature": 0.7})
+        self.assertEqual(len(sent), 2)
+        self.assertIn("max_completion_tokens", sent[1])
+
+
+class SweepFixTests(unittest.TestCase):
+    """Second-pass review: problems found in the first round of fixes."""
+
+    def setUp(self):
+        use_temp_settings()
+        self.service = ConversationService()
+        self.service.submit_intake("maria", GOOD_FORM)
+        self.service.accept_consent("maria")
+        self.service.start_check_in("maria")
+        self.service.handle_message("maria", "no changes")
+
+    def test_answer_plus_medication_question_does_not_leave_the_question_held(self):
+        self.service.handle_message("maria", "I've had a headache")
+        record = self.service.handle_message("maria", "about a 2. Can I take ibuprofen with my metformin?")
+        self.assertNotIn("symptom_resume", record["conversation"])
+        before = dict(record["conversation"]["answers"])
+        record = self.service.handle_message("maria", "No, never")
+        self.assertNotEqual(record["conversation"]["answers"], before)     # the answer was recorded
+
+    def test_an_urgent_answer_is_not_saved_as_the_unseen_question(self):
+        self.service.handle_message("maria", "I've had a headache")
+        record = self.service.handle_message("maria", "the headache is really bad, an 8")
+        self.assertNotIn("the headache is really bad, an 8", str(record["conversation"]["answers"]))
+        self.assertIn(("headache", 2), open_flags(record))
+
+    def test_a_new_symptom_in_the_answer_gets_its_own_follow_up(self):
+        self.service.handle_message("maria", "I've had a headache")
+        record = self.service.handle_message("maria", "about a 3, and I'm dizzy too")
+        self.assertTrue(record["conversation"]["symptom_check"]["asked"])
+        self.assertIn("1 to 10", record["messages"][-1]["text"])
+
+    def test_a_new_session_forgets_an_old_unanswered_follow_up(self):
+        first = self.service.start_session("maria")
+        self.service.handle_message("maria", "I've had a headache")
+        self.service.end_session("maria", first, 60)
+        self.service.start_session("maria")
+        record = self.service.store.load("maria")
+        self.assertNotIn("symptom_check", record["conversation"])
+
+    def test_negated_verbs_and_stray_numbers(self):
+        for text in ["I haven't slept for days", "It hasn't stopped since yesterday", "Ça ne passe pas depuis des jours"]:
+            self.assertTrue(flag_policy.serious_answer(text) or flag_policy.stated_urgent(text), text)
+        for text in ["It's a 2, I'm 7 months pregnant", "maybe a 2, my sugar was 8.2", "a 3, it started at 10"]:
+            self.assertFalse(flag_policy.serious_answer(text), text)
+
+    def test_plain_confused_is_asked_about_not_ignored_and_not_911(self):
+        text = "my wife says I seem confused"
+        self.assertEqual(flag_policy.classify(check_message(text), text), "follow_up")
+
+
+class OneVoiceTests(unittest.TestCase):
+    """Sarah sounds like ONE person: no canned lines glued onto her own reply."""
+
+    def test_the_urgent_reply_is_short_and_asks_one_question(self):
+        from pillway.core import reply_builder
+        record = {"language": "en", "profile": {}}
+        decision = {"ask_next": "Where on your foot is the sore? How long has it been there? How bad is it?"}
+        issues = [{"issue": "a foot ulcer", "reason": "the patient reports a foot symptom"}]
+        reply, statements = reply_builder.build_tier1(record, decision, issues)
+        self.assertEqual(reply.count("?"), 1, reply)
+        self.assertIn("Where on your foot is the sore?", reply)
+        self.assertNotIn("the patient", reply)              # the pharmacist's note is not read out
+        self.assertEqual(reply.lower().count("pharmacist"), 1, reply)
+        self.assertIn("911", reply)
+        self.assertEqual(statements[0]["issue"], "a foot ulcer")   # still saved for the pharmacist
+
+    def test_no_canned_how_bad_question_after_sarahs_own_question(self):
+        import re
+        source = Path(__file__).resolve().parents[1] / "pillway" / "core" / "conversation_service.py"
+        text = source.read_text(encoding="utf-8")
+        self.assertRegex(text, re.compile(r'elif "\?" in reply and check\.get\("ai_turns", 0\) < 2'))
+
+
+class EarlyGuessTests(unittest.TestCase):
+    """Calls: Whisper starts writing down the words during the pause, so Sarah gets them sooner."""
+
+    def run_levels(self, levels):
+        from pillway.voice.whisper_input import Segmenter
+        block, segmenter, events = b"\x01\x00" * 1600, Segmenter(0.5), []
+        for index, level in enumerate(levels):
+            pause_before = segmenter.pause
+            finished = segmenter.feed(block, level)
+            if segmenter.early_audio():
+                events.append(("early", index, segmenter.pause))
+            if finished:
+                events.append(("final", index, pause_before))
+        return events
+
+    def test_the_early_guess_starts_before_the_end_of_speech(self):
+        events = self.run_levels([0.001] * 5 + [0.2] * 10 + [0.001] * 8)
+        self.assertEqual([e[0] for e in events], ["early", "final"])
+        self.assertLess(events[0][1], events[1][1])
+        self.assertEqual(events[0][2], events[1][2])        # same pause: the guess is used
+
+    def test_talking_again_makes_the_old_guess_stale(self):
+        events = self.run_levels([0.001] * 5 + [0.2] * 10 + [0.001] * 3 + [0.2] * 5 + [0.001] * 8)
+        early = [e for e in events if e[0] == "early"]
+        final = [e for e in events if e[0] == "final"]
+        self.assertEqual(len(early), 2)
+        self.assertNotEqual(early[0][2], final[0][2])       # first guess is thrown away
+        self.assertEqual(early[1][2], final[0][2])          # the newest one is used
+
+
+class RelatedFlagTests(unittest.TestCase):
+    """A new urgent finding about the same thing updates the open alert instead of a second alarm."""
+
+    def record(self, topic):
+        from datetime import datetime
+        return {"flags": [{"id": "f1", "status": "open", "tier": 1, "topic": topic,
+                           "time": datetime.now().astimezone().isoformat()}]}
+
+    def test_same_body_part_is_the_same_alert(self):
+        from pillway.core import flagging
+        self.assertIsNotNone(flagging.related_open_flag(self.record("foot sore"), "foot problem"))
+        self.assertIsNotNone(flagging.related_open_flag(self.record("sore on the feet"), "diabetic foot ulcer"))
+
+    def test_different_problems_stay_separate(self):
+        from pillway.core import flagging
+        self.assertIsNone(flagging.related_open_flag(self.record("blood sugar very high"), "blood pressure very high"))
+        self.assertIsNone(flagging.related_open_flag(self.record("foot sore"), "mouth sore"))
+        self.assertIsNone(flagging.related_open_flag(self.record("foot sore"), "concern noted by AI"))
+
+
+class SpeechSettingsTests(unittest.TestCase):
+    """The speech and style settings in settings.toml really reach Whisper and Sarah."""
+
+    def test_english_gets_the_english_model_and_french_the_bilingual_one(self):
+        from pillway.voice import whisper_input
+        self.assertTrue(whisper_input.model_name("en").endswith(".en"))
+        self.assertFalse(whisper_input.model_name("fr").endswith(".en"))
+
+    def test_the_patients_medicines_help_whisper_spell_them(self):
+        from pillway.voice import whisper_input
+        self.assertIn("Metformin", whisper_input.prompt_for("en", ["Metformin"]))
+        self.assertIn("Metformine", whisper_input.prompt_for("fr", ["Metformin"]))
+
+    def test_sarahs_tone_and_length_settings_are_in_her_instructions(self):
+        from pillway.ai.brain import conversation_system_prompt
+        call = conversation_system_prompt("en", "call")
+        self.assertIn("very casual and human", call)
+        self.assertIn("at most 3 short sentences", call)
+        self.assertIn("Quebec French", conversation_system_prompt("fr", "chat"))

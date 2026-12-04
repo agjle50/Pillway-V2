@@ -67,6 +67,33 @@ def _primary_topic(layer1, layer2):
     return (layer2 or {}).get("topic") or "concern noted by AI"
 
 
+_TOPIC_FILLER = {"problem", "problems", "issue", "concern", "possible", "noted", "by", "ai", "a", "an", "the",
+                 "of", "on", "in", "and", "or", "with", "symptom", "symptoms", "new", "worsening", "getting",
+                 "worse", "pain", "sign", "signs", "possibly", "very", "really", "high", "low", "blood",
+                 "severe", "mild", "bad", "sore", "sores", "wound", "swelling", "swollen", "reading", "readings",
+                 "change", "changes", "colour", "color", "infection", "possible", "risk", "diabetic", "diabetes"}
+_TOPIC_SAME = {"feet": "foot", "toes": "toe", "heels": "heel", "eyes": "eye", "legs": "leg", "sugars": "sugar"}
+
+
+def _topic_words(topic):
+    words = (w.strip(".,()/").lower() for w in str(topic or "").replace("-", " ").split())
+    return {_TOPIC_SAME.get(w, w) for w in words if w and w not in _TOPIC_FILLER}
+
+
+def related_open_flag(record, topic, hours=3):
+    """An open URGENT flag about the same thing (e.g. "foot sore" and "foot problem"), raised in the last
+    few hours: a new urgent finding about it is an update to that alert, not a second alarm."""
+    words = _topic_words(topic)
+    if not words:
+        return None
+    cutoff = datetime.now().astimezone() - timedelta(hours=hours)
+    for flag in reversed(record["flags"]):
+        if (flag["status"] == "open" and flag["tier"] == 1 and datetime.fromisoformat(flag["time"]) > cutoff
+                and words & _topic_words(flag["topic"])):
+            return flag
+    return None
+
+
 def apply_flag(record, message, decision, layer1, layer2, source="chat"):
     """Add (or group into) a flag on the patient record. Returns the flag dict or None."""
     if not decision["final_tier"]:

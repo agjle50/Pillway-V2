@@ -31,6 +31,7 @@ TTS_URL = "https://api.deepseek.com/v1/tools/tts"
 SAMPLE_RATE = 24000
 BYTES_PER_SECOND = SAMPLE_RATE * 2
 START_BUFFER = int(BYTES_PER_SECOND * 0.25)    # start playing once 0.25 s of audio has arrived
+PIECE_PAUSE = 0.45                # seconds of quiet between paragraphs (a natural breath)
 LANGUAGES = ("en",)                            # DeepSeek's voices don't speak French
 
 
@@ -112,6 +113,14 @@ _streams = collections.OrderedDict()   # text -> VoiceStream (the last few, so e
 _lock = threading.Lock()
 
 
+def _piece_pause():
+    try:
+        from config import get_settings
+        return float(getattr(get_settings().call, "pause_between_topics_seconds", PIECE_PAUSE))
+    except Exception:
+        return PIECE_PAUSE
+
+
 def prepare(text):
     """Start voicing `text` now (or return the stream already started for the same text)."""
     from .natural_voice import chunks_for
@@ -149,8 +158,12 @@ def speak(text, should_stop, on_playing=None):
     played_any = False
     unfinished = None
     with sounddevice.RawOutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16") as out:
-        for index, stream in enumerate(streams):          # one output stream: no gaps between pieces
+        for index, stream in enumerate(streams):          # one output stream
             position = 0
+            if index and played_any and not should_stop():
+                # a short breath between pieces (each piece is a paragraph or a sentence), so a new
+                # topic doesn't crash straight into the last one
+                out.write(b"\x00\x00" * int(SAMPLE_RATE * _piece_pause()))
             while not should_stop():
                 with stream.changed:
                     available_bytes = len(stream.audio) - position

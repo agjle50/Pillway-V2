@@ -3,6 +3,7 @@
 Called by: pillway/app.py (mixed into PillwayApp); used by every ui/ file as self.S(), self.text(), ....
 """
 
+import math
 
 from .theme import (
     BORDER,
@@ -29,21 +30,35 @@ class CanvasHelpersMixin:
     def round_box(self, canvas, x1, y1, x2, y2, r, **kw):
         """Rounded box on any canvas: crisp anti-aliased image when possible (see smooth.py).
 
-        House style: corners are at most RADIUS (8 px). Only shapes asked to be fully round
-        (radius = half the height, e.g. toggle switches) keep their pill shape.
+        House style (www.pillway.com): cards and boxes get RADIUS corners; red buttons are
+        pills (fully round ends), like the site's "Get started" buttons.
         """
         short = min(abs(x2 - x1), abs(y2 - y1))
-        if r < short / 2 - 0.5:
+        if self._is_red_button(kw, short):
+            r = short / 2
+        elif r < short / 2 - 0.5:
             r = min(r, self.S(theme.RADIUS))
         if smooth.available() and set(kw) <= SMOOTH_OPTIONS:
             try:
                 return smooth.shape(canvas, "rect", x1, y1, x2, y2, r, **kw)
             except Exception as error:  # never break a screen over a rounded corner
                 print(f"[smooth] {type(error).__name__}: {error}")
+        # Plain fallback: trace each corner as a real quarter circle, so the corners are as
+        # round as asked (Tk's own polygon smoothing only rounds them about half as much).
         r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-               x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-        return canvas.create_polygon(pts, smooth=True, **kw)
+        pts = []
+        for cx, cy, start in ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180)):
+            for step in range(9):
+                angle = math.radians(start + step * 90 / 8)
+                pts += [cx + r * math.cos(angle), cy + r * math.sin(angle)]
+        return canvas.create_polygon(pts, **kw)
+
+    def _is_red_button(self, kw, short):
+        """A filled red shape (or a red outline) the size of a button."""
+        reds = {theme.RED.lower(), theme.RED_DARK.lower(), theme.ORANGE.lower()}
+        fill = str(kw.get("fill") or "").lower()
+        outline = str(kw.get("outline") or "").lower()
+        return short <= self.S(64) and (fill in reds or (outline in reds and fill in ("", theme.WHITE)))
 
     def circle(self, canvas, x1, y1, x2, y2, **kw):
         """Crisp anti-aliased circle/ellipse on any canvas (falls back to a plain oval)."""

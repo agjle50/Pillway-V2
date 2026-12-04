@@ -5,7 +5,7 @@ Called by: PillwayApp.render() when nobody is signed in, and "Sign out" in the p
 
 from config import get_settings
 
-from .theme import INK, NAVY, NAVY_DARK, RED, TEXT_MUTED, WHITE
+from .theme import BORDER, INK, NAVY, RED, SURFACE, TEXT_DARK, TEXT_MUTED, WHITE
 
 
 class LoginMixin:
@@ -13,14 +13,18 @@ class LoginMixin:
         settings = get_settings()
         c, w, h = self.c, self.w, self.h
         left = w * 0.42
-        c.create_rectangle(0, 0, left, h, fill=NAVY, outline=NAVY)
-        c.create_rectangle(0, 0, left, self.S(100), fill=NAVY_DARK, outline=NAVY_DARK)
-        self.text(left / 2, self.S(50), settings.branding.app_name, 38, WHITE, "bold", anchor="center")
-        self.c.create_text(left / 2, h * 0.45, text="Care support any time.\nAnything urgent reaches a pharmacist at once.",
-                           fill="#c8cede", font=self.font(18), justify="center", width=left - self.S(60))
+        c.create_rectangle(left, 0, w, h, fill=WHITE, outline=WHITE)
+        # light grey welcome panel with the red logo, like the top of www.pillway.com
+        c.create_rectangle(0, 0, left, h, fill=SURFACE, outline=SURFACE)
+        c.create_line(left, 0, left, h, fill=BORDER)
+        self.draw_logo(left / 2, self.S(60), self.S(52), demo=False)
+        self.c.create_text(left / 2, h * 0.42, text="Your modern pharmacy", fill=INK,
+                           font=self.font(30, "bold"), justify="center", width=left - self.S(60))
+        self.c.create_text(left / 2, h * 0.42 + self.S(70), text="Care support any time.\nAnything urgent reaches a pharmacist at once.",
+                           fill=TEXT_DARK, font=self.font(17), justify="center", width=left - self.S(60))
         mode = ("Demo mode: scripted replies, no internet needed" if not self.service.brain.live
                 else f"Live AI: {settings.ai.chat_model}")
-        self.text(left / 2, h - self.S(40), mode, 12, "#9da9dc", anchor="center")
+        self.text(left / 2, h - self.S(40), mode, 12, TEXT_MUTED, anchor="center")
 
         cx = left + (w - left) / 2
         self.text(cx, self.S(150), "Sign in", 30, INK, "bold", anchor="center")
@@ -33,8 +37,8 @@ class LoginMixin:
         for index, (role, title, sub, icon) in enumerate(cards):
             y = self.S(240) + index * (card_h + self.S(26))
             tag = f"login::{role}"
-            self.rrect(cx - card_w / 2, y, cx + card_w / 2, y + card_h, self.S(28), fill="#eceef8",
-                       outline="#eceef8", width=self.S(1.5), tags=tag)
+            self.rrect(cx - card_w / 2, y, cx + card_w / 2, y + card_h, self.S(28), fill=WHITE,
+                       outline=BORDER, width=self.S(1.5), tags=tag)
             ix = cx - card_w / 2 + self.S(62)
             self.c.create_oval(ix - self.S(34), y + card_h / 2 - self.S(34), ix + self.S(34), y + card_h / 2 + self.S(34),
                                fill=RED if role == "patient" else NAVY, outline="", tags=tag)

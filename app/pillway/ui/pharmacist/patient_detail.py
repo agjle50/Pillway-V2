@@ -58,25 +58,26 @@ class PatientDetailMixin:
         record = self.detail_record()
         c, sw, h = self.c, self.sw, self.h
         c.create_rectangle(0, 0, sw, h, fill=BLACK_SIDEBAR, outline=BLACK_SIDEBAR)
-        self.text(self.S(24), self.S(40), "PATIENT", 10, "#9a9aa6", "bold")
-        self.text(self.S(24), self.S(68), display_name(record), 18, WHITE, "bold")
+        c.create_line(sw - 1, 0, sw - 1, h, fill=BORDER)
+        self.text(self.S(24), self.S(40), "PATIENT", 10, "#6a6a7c", "bold")
+        self.text(self.S(24), self.S(68), display_name(record), 18, INK, "bold")
         y, row = self.S(104), min(self.S(42), (h - self.S(170)) / (len(DETAIL_SECTIONS) + len(CONSULT_SECTIONS) + 2))
         open_count = sum(1 for f in record["flags"] if f["status"] == "open")
         for index, label in enumerate(DETAIL_SECTIONS + [None] + CONSULT_SECTIONS):
             if label is None:
                 y += self.S(8)
-                c.create_line(self.S(16), y, sw - self.S(16), y, fill="#3a3a44")
-                self.text(self.S(24), y + self.S(14), "CONSULTATION RECORD", 9, "#9a9aa6", "bold")
+                c.create_line(self.S(16), y, sw - self.S(16), y, fill="#ececf0")
+                self.text(self.S(24), y + self.S(14), "CONSULTATION RECORD", 9, "#6a6a7c", "bold")
                 y += self.S(28)
                 continue
             tag = f"detail_nav::{index}"
             selected = label == self.detail_section
             bg = BLACK_SIDEBAR_SELECTED if selected else BLACK_SIDEBAR
-            c.create_rectangle(0, y, sw, y + row, fill=bg, outline=bg, tags=tag)
+            c.create_rectangle(0, y, sw - 1, y + row, fill=bg, outline=bg, tags=tag)
             if selected:
                 c.create_rectangle(0, y, self.S(5), y + row, fill=RED, outline=RED, tags=tag)
             self.text(self.S(24), y + row / 2, label, 13 if index < len(DETAIL_SECTIONS) else 11,
-                      WHITE if selected else BLACK_SIDEBAR_TEXT, "bold" if selected else "normal", tag=tag)
+                      RED if selected else BLACK_SIDEBAR_TEXT, "bold" if selected else "normal", tag=tag)
             if label == "Flagged messages" and open_count:
                 c.create_oval(sw - self.S(52), y + row / 2 - self.S(12), sw - self.S(28), y + row / 2 + self.S(12),
                               fill=RED, outline="", tags=tag)
@@ -84,8 +85,8 @@ class PatientDetailMixin:
             self.clickable(tag, lambda s=label: self.select_detail_section(s))
             y += row
         back = "detail_back"
-        c.create_rectangle(0, h - self.S(54), sw, h, fill=BLACK_SIDEBAR, outline="#3a3a44", tags=back)
-        self.text(self.S(24), h - self.S(27), "‹  All patients   (Esc)", 13, WHITE, "bold", tag=back)
+        c.create_rectangle(0, h - self.S(54), sw - 1, h, fill=BLACK_SIDEBAR, outline="#ececf0", tags=back)
+        self.text(self.S(24), h - self.S(27), "‹  All patients   (Esc)", 13, INK, "bold", tag=back)
         self.clickable(back, self.return_to_doctor_patient_list)
 
     def draw_detail_header(self):

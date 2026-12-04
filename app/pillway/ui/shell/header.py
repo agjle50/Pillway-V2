@@ -17,12 +17,15 @@ class HeaderMixin:
             self.draw_detail_header()
             return
         c, w = self.c, self.w
+        # white top bar with a thin line under it, like www.pillway.com
+        c.create_rectangle(self.sw, 0, w, self.S(80), fill=WHITE, outline=WHITE)
+        c.create_line(self.sw, self.S(80), w, self.S(80), fill=BORDER)
         size = self.S(44)
-        cy = self.S(46)
+        cy = self.S(40)
         top = cy - size / 2
         title = {"Dashboard": "Dashboard" if self.role == "patient" else "Patients"}.get(self.section)
         if title:
-            self.text(self.sw + self.S(26), cy, self.t(title), 25, TEXT_DARK, "bold")
+            self.text(self.sw + self.S(26), cy, self.t(title), 25, INK, "bold")
 
         if self.role == "patient" and self.record:
             name, short = display_name(self.record), initials(self.record)

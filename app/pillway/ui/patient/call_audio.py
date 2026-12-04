@@ -187,6 +187,7 @@ class CallAudioMixin:
                                               device=resolve_input_device(get_settings().call.microphone_device),
                                               transcribe=transcribe)
         self.call_listener.language = self.lang
+        self.call_listener.extra_words = [m.get("name", "") for m in (getattr(self, "record", None) or {}).get("medications", [])]
         self.call_listener.start()
         self.call_state["mic_open"] = True   # a new listener starts unmuted
         debug_log.log("call", "listener started", engine=get_settings().call.speech_to_text_engine,

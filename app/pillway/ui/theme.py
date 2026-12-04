@@ -17,23 +17,26 @@ TEXT_DARK = _brand.text_dark
 TEXT_MUTED = _brand.text_muted
 BORDER = _brand.border
 
-# Supporting colours (matched to Pillway's site: navy sidebar, white cards, red-orange accent)
+# Supporting colours, matched to www.pillway.com: white top bar and menu, light grey page
+# (#f5f5f6), white rounded cards, dark ink headings, red-orange (#e3432a) pill buttons.
 RED_DARK = "#c7361f"
 RED_TEXT = "#c7361f"       # the accent red, deepened for small text on white (4.9:1 contrast)
-TEXT_SUBTLE = "#65667b"    # timestamps and hints (5.3:1 on white)
-BORDER_SOFT = "#ececef"    # dividers inside cards
-NAV_SELECTED = "#1b1d4a"   # selected row in the pharmacist's dark patient sidebar
-SURFACE = "#ffffff"        # window background (Pillway's pages are white)
-SURFACE_HIGH = "#f5f5f7"   # quiet fills: assistant bubbles, message box
+TEXT_SUBTLE = "#6a6a7c"    # timestamps and hints (5.3:1 on white)
+BORDER_SOFT = "#ececf0"    # dividers inside cards
+NAV_SELECTED = "#f5f5f6"   # selected row in the pharmacist's patient sidebar
+SURFACE = "#f5f5f6"        # window background (the light grey of Pillway's site sections)
+SURFACE_HIGH = "#f5f5f6"   # quiet fills: assistant bubbles, message box
 TONAL = "#f0f0f3"
 ORANGE = "#e3432a"
-HOVER = "#eeeef1"          # grey shown under the pointer (buttons, menu rows)
-SIDEBAR_BG = "#060725"
-SIDEBAR_HOVER = "#14163f"
-SIDEBAR_SELECTED = "#ffffff"
-SIDEBAR_TEXT = "#ffffff"
+HOVER = "#ececf0"          # grey shown under the pointer (buttons, menu rows)
+SIDEBAR_BG = "#ffffff"
+SIDEBAR_HOVER = "#f5f5f6"
+SIDEBAR_SELECTED = "#fdf1ef"
+SIDEBAR_TEXT = "#2c2d46"
+SIDEBAR_ICON = "#6a6a7c"
 SIDEBAR_SELECTED_TEXT = "#e3432a"
-SIDEBAR_DIVIDER = "#3a3b5c"
+SIDEBAR_DIVIDER = "#ececf0"
+SIDEBAR_EDGE = "#dcdce1"
 AMBER = "#9a5b00"
 AMBER_SOFT = "#fff4e5"
 GREEN = "#1e7a46"
@@ -43,19 +46,19 @@ RED_SOFT = "#fdecea"
 TEXT_OFF = "#8a8b9c"
 WHITE = "#ffffff"
 SOFT_BLUE = "#eef0f8"
-INK = "#09173a"            # names and strong text
-NAV_TEXT = "#ffffff"
+INK = "#060725"            # names and strong text
+NAV_TEXT = "#2c2d46"
 NAV_ICON = "#e6e6ee"
-DIVIDER = "#3a3b5c"
+DIVIDER = "#ececf0"
 SHADOW = "#e6e6ea"
 TOGGLE_OFF = "#d5d6de"
 CHAT_BG = "#ffffff"
 PAGE_BG = "#ffffff"
-BLACK_SIDEBAR = "#060725"
-BLACK_SIDEBAR_SELECTED = "#1b1d4a"
-BLACK_SIDEBAR_TEXT = "#ffffff"
+BLACK_SIDEBAR = "#ffffff"
+BLACK_SIDEBAR_SELECTED = "#fdf1ef"
+BLACK_SIDEBAR_TEXT = "#2c2d46"
 FOCUS = "#2563eb"
-RADIUS = 8                 # corner radius for buttons, inputs and cards (base pixels)
+RADIUS = 14                # corner radius for cards and inputs (base pixels); buttons are pills
 
 # Fonts: the first one installed on this computer wins (Windows, Mac, then Linux).
 # "Pillway Sans" is the bundled font (Montserrat, renamed; see pillway/assets/fonts). It is

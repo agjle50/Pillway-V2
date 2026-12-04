@@ -413,12 +413,15 @@
       "ask_next": "How bad is the headache from 1 to 10, since when, and is it getting better or worse?"
     },
     {
-      "topic": "feeling foggy, drowsy or breathless",
+      "topic": "feeling foggy, confused, drowsy or breathless",
       "phrases": [
         "foggy",
         "drowsy",
-        "feel confused",
-        "feeling confused",
+        "confused",
+        "confusion",
+        "seem confused",
+        "je suis confuse",
+        "je suis confus",
         "heavy breathing",
         "breathing heavy"
       ],

@@ -109,7 +109,7 @@ class LiveAIPathTests(unittest.TestCase):
         record = service.handle_message("maria", "my big toe went a strange dark colour")
         self.assertEqual(record["flags"][-1]["tier"], 1)
         self.assertEqual(record["flags"][-1]["ai_reason"], "Toe colour change.")
-        self.assertIn("A pharmacist will contact you soon", record["messages"][-1]["text"])
+        self.assertIn("they'll get back to you soon", record["messages"][-1]["text"])
         self.assertEqual([m for m in record["messages"] if m["role"] == "patient"][-1]["tier"], 1)
 
 

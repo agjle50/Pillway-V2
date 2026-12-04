@@ -7,13 +7,14 @@ This file builds the de-identified context; ai/client.py sends it.
 """
 
 import json
+import re
 from pathlib import Path
 
 from config import get_settings
 
 from .. import debug_log
 from ..core import intake
-from ..core.deidentify import redact_text, restore_name, safe_profile
+from ..core.deidentify import PLACEHOLDER, redact_text, restore_name, safe_profile
 from ..core.medical_guidance import CARE_PLAN_REFERENCE, MEDICAL_KEYWORDS
 from .client import OK, AIClient
 from .demo_mode import DemoBrain
@@ -70,6 +71,32 @@ def system_prompt(lang="en"):
     return text + "\n\n# Worked examples\n\n" + _examples()
 
 
+TONES = {
+    "casual": ("Tone: very casual and human, like a friendly nurse who knows them. Contractions, short "
+               "sentences, little spontaneous reactions in your own words, the odd sentence fragment. "
+               "Never stiff, never official, never a little speech."),
+    "friendly": ("Tone: warm and relaxed, like a friendly pharmacy assistant. Plain everyday words, "
+                 "contractions, a light touch of humour when it fits; not stiff, not slangy."),
+    "professional": ("Tone: warm but professional, like a careful clinic nurse. Plain words, complete "
+                     "sentences, no slang."),
+}
+
+
+def style_settings(channel):
+    """The [ai] style settings from settings.toml, as instructions (sarah_tone, reply lengths, bridges)."""
+    ai = get_settings().ai
+    longest = getattr(ai, "call_reply_max_sentences", 3) if channel == "call" else getattr(ai, "chat_reply_max_sentences", 4)
+    lines = ["**Settings for this conversation (these win over anything above):**",
+             "- " + TONES.get(getattr(ai, "sarah_tone", "casual"), TONES["casual"]),
+             f"- Length: at most {longest} short sentences per reply.",
+             "- In French: the same tone in natural Quebec French (keep « vous »), never a word-for-word translation."]
+    if getattr(ai, "casual_topic_bridges", True):
+        lines.append("- When you change topic, ease into it the way a person would (your own words, different "
+                     "every time), in its own paragraph.")
+    lines.append("- No stock phrases: never reuse a wording you already used in this conversation.")
+    return "\n".join(lines)
+
+
 def conversation_system_prompt(lang="en", channel="chat"):
     """Natural mode: the same persona and hard rules, but Sarah writes the whole reply.
 
@@ -80,7 +107,7 @@ def conversation_system_prompt(lang="en", channel="chat"):
     head = full.split("# Your job in each turn")[0]
     tail = full.split("# Existing Sarah guidance", 1)[1] if "# Existing Sarah guidance" in full else ""
     job = instructions("conversation").replace("{{", "{").replace("}}", "}")
-    channel_text = instructions("call" if channel == "call" else "chat").strip()
+    channel_text = instructions("call" if channel == "call" else "chat").strip() + "\n\n" + style_settings(channel)
     marker = "Answer ONLY with JSON in this exact shape"
     job = job.replace(marker, channel_text + "\n\n" + marker, 1) if marker in job else job + "\n\n" + channel_text
     return head + job + "\n\n# Existing Sarah guidance" + tail
@@ -221,8 +248,15 @@ class Brain:
             return None
         target = "Canadian French" if lang == "fr" else "English"
         system = instructions("translate").replace("{target}", target)
+        # Sarah writes the name with a capital, so only "Maria" is swapped, never a word like
+        # "day" or "little" that happens to be someone's last name (BUG FIX).
+        first, last = (profile or {}).get("first_name") or "", (profile or {}).get("last_name") or ""
+        names = [n for n in (f"{first} {last}".strip() if first and last else "", first) if len(n) > 1]
+        for item in items:
+            for name in names:
+                item["text"] = re.sub(r"\b" + re.escape(name) + r"\b", PLACEHOLDER, item["text"])
         user = json.dumps({"messages": items}, ensure_ascii=False)
-        data, status = self.client.complete("memory", system, user, "translate", profile=profile)
+        data, status = self.client.complete("memory", system, user, "translate")
         if status != OK:
             return None
         return {t["id"]: {"text": restore_name(t["text"], profile),

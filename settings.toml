@@ -65,6 +65,17 @@ memory_model = "deepseek-flash"      # keeps Sarah's compact memory of each pati
 # "natural"  = Sarah converses freely (small talk welcome) and weaves the check-in questions in.
 # "scripted" = the original fixed question order with a short AI paragraph between questions.
 conversation_style = "natural"
+# How Sarah sounds:
+#   "casual"       = very human and informal, like a friendly nurse who knows you ("Oh nice.", "Mm, yeah.")
+#   "friendly"     = warm and relaxed, plain words, not slangy
+#   "professional" = warm but careful, complete sentences
+sarah_tone = "casual"
+# Longest reply, in short sentences. Calls are spoken, so keep them short (2 to 3 is natural).
+call_reply_max_sentences = 3
+chat_reply_max_sentences = 4
+# true = Sarah eases into a new topic like a person would (in her own words, never a stock phrase),
+# with a little pause before it.
+casual_topic_bridges = true
 # How much the model "thinks" before replying in chats. "off" = quickest replies (best for a live
 # demo). Calls and safety checks never think (speed).
 thinking_level = "off"
@@ -75,8 +86,8 @@ care_plan_thinking = "off"
 # Longest reply the AI may write (in "tokens", about 3/4 of a word each). Example: 900
 max_tokens = 2048
 # How varied Sarah's wording is: 0.0 = always the same, predictable wording; 1.0 = more varied and
-# chatty; above 1.2 can get odd. 0.7 sounds natural. (Has no effect while the model "thinks".)
-temperature = 0.7
+# chatty; above 1.2 can get odd. 0.8 sounds spontaneous and human (higher can make Sarah forget her rules). (Has no effect while the model "thinks".)
+temperature = 0.8
 # The same for the safety check on every message. Keep it LOW (0.0 to 0.3) so the same message is
 # always judged the same way.
 safety_temperature = 0.2
@@ -182,21 +193,51 @@ call_enabled = true
 # "windows" = only Windows' built-in speech recognition (no download needed).
 # "none"    = no microphone; the call uses the scripted demo lines.
 speech_to_text_engine = "auto"
-# Whisper model size: "base" (fast: Sarah answers sooner after you stop talking; ~140 MB download once)
-# or "small" (a little more accurate but noticeably slower on most laptops; ~460 MB).
+
+# ---- Understanding the patient (speech-to-text, Whisper engine) ----
+# Whisper model size (downloads once):
+#   "base"  = fast and good (~140 MB). Recommended on most laptops.
+#   "small" = more accurate, about 2x slower (~460 MB). Good on a fast computer.
+#   "medium" or "large-v3-turbo" = most accurate, too slow without a graphics card.
 whisper_model = "base"
+# true = English calls use Whisper's English-only model ("base.en"): more accurate English at the
+# same speed. French always uses the bilingual model. Both are kept loaded, so EN/FR switching is instant.
+whisper_english_model = true
+# How hard Whisper double-checks each sentence: 1 = fastest, 5 = most accurate. 3 is a good balance.
+# (It starts during your pause, see early_guess_seconds, so most of this time is hidden.)
+whisper_beam_size = 3
+# Extra words Whisper should expect, so it spells them right (the patient's own medicines and the
+# usual diabetes / blood pressure words are added automatically). Example: ["Jardiance", "Ozempic"]
+whisper_extra_words = ["Jardiance", "Ozempic", "glucometer", "Januvia", "Amlodipine", "Losartan"]
+# How many seconds of quiet mean "the patient has finished talking". Lower = Sarah answers sooner;
+# raise it (0.7 to 0.9) if Sarah cuts people off while they pause to think.
+end_of_speech_seconds = 0.5
+# Whisper starts writing down what was said after this much quiet (before the pause even counts as
+# the end), so the text is ready the moment the patient stops. If they keep talking, it's thrown away.
+early_guess_seconds = 0.2
+# How easily a voice counts as speech. 1.0 = normal; raise it (1.3 to 1.8) for quiet voices or a far
+# microphone; lower it (0.7) if background noise is taken for speech.
+speech_detection_sensitivity = 1.0
+# Sounds shorter than this are ignored (coughs, clicks, a chair creaking).
+min_speech_seconds = 0.3
+# Very long speech is sent in pieces of at most this many seconds, so Sarah isn't kept waiting.
+max_sentence_seconds = 20.0
 # Leave blank to use the system default, or select a device under Settings > Microphone.
 microphone_device = ""
 # "continuous" listens while the microphone is unmuted; mute to pause listening.
 listening_mode = "continuous"
 # How jumpy the green voice meter is. 1.0 = normal, 2.0 = more sensitive.
 voice_meter_sensitivity = 1.0
+
+# ---- Sarah's voice ----
+# A short breath (seconds) between paragraphs, e.g. before "Oh, and by the way...". 0 = no pause.
+pause_between_topics_seconds = 0.45
 # Sarah's voice (blank prefers an installed female voice; set a name to override) and speed (words per minute).
 sarah_voice = ""
 sarah_speech_rate = 165
 # Sarah's voice:
-#   "deepseek"  = DeepSeek's voice, STREAMED: she starts talking ~1 s after the reply appears and
-#                 never pauses (needs the DeepSeek key; English only, French uses Microsoft's voice).
+#   "deepseek"  = DeepSeek's voice, STREAMED: she starts talking ~1 s after the reply appears
+#                 (needs the DeepSeek key; English only, French calls use the Microsoft voice below).
 #                 Costs about US$0.45 per 10,000 characters (about 200 replies).
 #   "microsoft" = the free Microsoft neural voice below (lifelike, but its speed varies a lot: 1 to 12 s)
 #   "computer"  = the computer's own built-in voice (offline, robotic)
@@ -241,14 +282,14 @@ check_in_messages_file = "data/check_in_messages.json"
 app_name = "Pillway"
 assistant_name = "Sarah"
 pharmacy_name = "Pillway"
-# Colours taken from Pillway's own site.
+# Colours taken from Pillway's own site (www.pillway.com stylesheet).
 navy = "#060725"
 navy_dark = "#060725"
 red = "#e3432a"
 # Text colours meet WCAG AA contrast (4.5:1+) on white and on the light page background.
-text_dark = "#4e4f66"
-text_muted = "#65667b"
-border = "#dedee2"
+text_dark = "#2c2d46"
+text_muted = "#6a6a7c"
+border = "#dcdce1"
 logo_path = ""
 
 

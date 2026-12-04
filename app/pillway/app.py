@@ -61,7 +61,7 @@ from .ui.pharmacist.workspace_router import WorkspaceRouterMixin
 from .ui.profile_actions import ProfileActionsMixin
 from .ui.shell.header import HeaderMixin
 from .ui.shell.sidebar import SidebarMixin
-from .ui.theme import BASE_H, BASE_W, SURFACE, WHITE, pick_font
+from .ui.theme import BASE_H, BASE_W, BORDER, SURFACE, WHITE, pick_font
 from .ui import theme
 
 
@@ -113,6 +113,15 @@ class PillwayApp(
         self._click_targets = []
         self.c.bind("<Button-1>", self._dispatch_expanded_click, add="+")
         self.c.bind("<Button-1>", self.close_dropdown_on_outside_click, add="+")
+        self.page_scroll = 0
+        self._page_overflow = 0
+        self._page_scroll_key = None
+        self._page_drag = None
+        self._page_thumb_geo = (0, 0)
+        self.c.bind("<B1-Motion>", self._page_drag_move, add="+")
+        self.c.bind("<ButtonRelease-1>", lambda _e: setattr(self, "_page_drag", None), add="+")
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind_all(sequence, self._page_wheel, add="+")
 
         # shared data (one source of truth for both roles)
         self.store = PatientStore()
@@ -120,7 +129,7 @@ class PillwayApp(
             from .storage.paths import data_folder
             from .voice import whisper_input
             if whisper_input.available():  # load the speech model now, so the mic is instant later
-                whisper_input.preload(data_folder() / "models")
+                whisper_input.preload(data_folder() / "models", lang=settings.patient.default_language)
         self.service = ConversationService(store=self.store)
         self.role = None                  # None = sign-in screen, "patient" or "pharmacist"
         self.lang = settings.patient.default_language
@@ -251,6 +260,126 @@ class PillwayApp(
 
     # ---- drawing ------------------------------------------------------------------
 
+    # ---- page scrolling ---------------------------------------------------------------
+    # Every page is drawn at full height; if it is taller than the window, the page is
+    # shifted up by page_scroll, the parts outside the panel are covered, and a slim
+    # scrollbar plus the mouse wheel let the person reach everything.
+
+    def _page_key(self):
+        return (self.role, self.section, self.tab,
+                getattr(self, "intake_open", None), getattr(self, "intake_step", None),
+                self.chat_open, self.call_open, getattr(self, "doctor_workspace_open", None),
+                getattr(self, "prescription_flow", None), getattr(self, "selected_patient_id", None))
+
+    def _scroll_page(self, first_target):
+        key = self._page_key()
+        if key != self._page_scroll_key:
+            self._page_scroll_key = key
+            self.page_scroll = 0
+        self._page_overflow = 0
+        px1, py1, px2, py2 = self.panel_box()
+        # the sidebar/header, the white sheet and floating buttons stay put
+        fixed = set()
+        for tag in ("chrome", "sheet", "chat_fab"):
+            fixed |= set(self.c.find_withtag(tag))
+        items = [i for i in self.c.find_all() if i not in fixed]
+        boxes = [self.c.bbox(i) for i in items]
+        bottoms = [b[3] for b in boxes if b]
+        if not bottoms:
+            return
+        overflow = max(bottoms) - (py2 + self.S(4))
+        if overflow <= 0:
+            self.page_scroll = 0
+            return
+        overflow += self.S(24)  # a little breathing room under the last button
+        self._page_overflow = overflow
+        self.page_scroll = max(0, min(self.page_scroll, overflow))
+        shift = -self.page_scroll
+        for item in items:
+            self.c.addtag_withtag("page_content", item)
+        if shift:
+            self.c.move("page_content", 0, shift)
+            moved = []
+            for x1, y1, x2, y2, bounds, func in self._click_targets[first_target:]:
+                b = (bounds[0], bounds[1] + shift, bounds[2], bounds[3] + shift)
+                if b[3] > py1 and b[1] < py2:  # only buttons you can actually see
+                    moved.append((x1, y1 + shift, x2, y2 + shift, b, func))
+            self._click_targets[first_target:] = moved
+        # typing boxes etc. float above the canvas, so hide any that slid out of view
+        for item in items:
+            if self.c.type(item) == "window":
+                box = self.c.bbox(item)
+                if box and (box[1] < py1 or box[3] > py2):
+                    self.c.itemconfigure(item, state="hidden")
+        bg = self.c.cget("bg")
+        for box in ((self.sw, 0, self.w, py1), (self.sw, py2, self.w, self.h)):
+            self.c.create_rectangle(*box, fill=bg, outline="", tags="page_cover")
+        self.c.create_line(px1, py1, px2, py1, fill=BORDER, tags="page_cover")
+        self.c.create_line(px1, py2, px2, py2, fill=BORDER, tags="page_cover")
+        self.c.tag_raise("page_cover")
+        self.c.tag_raise("chrome")
+        self.c.tag_raise("chat_fab")
+        # slim scrollbar on the right edge of the panel
+        track_top, track_bottom = py1 + self.S(8), py2 - self.S(8)
+        track = track_bottom - track_top
+        view = py2 - py1
+        thumb = max(self.S(40), track * view / (view + overflow))
+        top = track_top + (track - thumb) * self.page_scroll / overflow
+        x = px2 - self.S(9)
+        self.c.create_line(x, track_top, x, track_bottom, fill="#eceef2",
+                           width=max(4, self.S(6)), capstyle="round", tags="page_track")
+        self.c.create_line(x, top, x, top + thumb, fill="#b9bfca",
+                           width=max(4, self.S(6)), capstyle="round", tags="page_thumb")
+        self._page_thumb_geo = (track_top, track - thumb)
+        self.c.tag_bind("page_thumb", "<ButtonPress-1>", self._page_thumb_press)
+        self.c.tag_bind("page_thumb", "<Enter>", lambda e: self.c.configure(cursor="hand2"))
+        self.c.tag_bind("page_thumb", "<Leave>", lambda e: self.c.configure(cursor=""))
+        self.c.tag_bind("page_track", "<ButtonPress-1>", self._page_track_click)
+
+    def _page_thumb_press(self, event):
+        self._page_drag = (event.y, self.page_scroll)
+        return "break"
+
+    def _page_track_click(self, event):
+        track_top, room = self._page_thumb_geo
+        if room > 0:
+            self.page_scroll = (event.y - track_top) / room * self._page_overflow
+            self.render()
+        return "break"
+
+    def _page_drag_move(self, event):
+        if not self._page_drag or not self._page_overflow:
+            return
+        start_y, start_scroll = self._page_drag
+        room = self._page_thumb_geo[1] or 1
+        self.page_scroll = start_scroll + (event.y - start_y) * self._page_overflow / room
+        self.render()
+
+    def _page_wheel(self, event):
+        if not self._page_overflow or self.dropdown:
+            return
+        widget = event.widget
+        try:
+            if widget.winfo_toplevel() is not self:
+                return
+        except (AttributeError, tk.TclError):
+            return
+        # lists with their own scroll box (care plan, tasks, ...) scroll themselves
+        while widget is not None and widget is not self.c:
+            if isinstance(widget, tk.Canvas) and widget.bind("<MouseWheel>"):
+                return
+            widget = getattr(widget, "master", None)
+        if getattr(event, "num", None) == 4:
+            step = -1
+        elif getattr(event, "num", None) == 5:
+            step = 1
+        else:
+            step = -1 if event.delta > 0 else 1
+        before = self.page_scroll
+        self.page_scroll = max(0, min(self._page_overflow, self.page_scroll + step * self.S(70)))
+        if self.page_scroll != before:
+            self.render()
+
     def _clear_embedded_widgets(self):
         """Embedded Tk widgets sit above the canvas, so they are rebuilt on every render."""
         if self.prescription_entry and self.prescription_entry.winfo_exists():
@@ -301,6 +430,8 @@ class PillwayApp(
         self.refresh_record()
         self.draw_sidebar()
         self.draw_header()
+        self.c.addtag_all("chrome")  # sidebar + header never scroll
+        first_target = len(self._click_targets)
         if self.section == "Dashboard":
             if self.role == "pharmacist":
                 if self.doctor_workspace_open:
@@ -328,6 +459,7 @@ class PillwayApp(
             self.draw_info_page(self.section)
         else:
             self.draw_placeholder_page(self.section)
+        self._scroll_page(first_target)
         if self.toast:
             self.draw_toast()
         if self.lang == "fr" and self.role == "patient":
