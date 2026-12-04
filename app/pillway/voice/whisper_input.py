@@ -71,9 +71,26 @@ def model_name(lang="en"):
     return size
 
 
+def _quiet_download_warnings():
+    """The model download prints scary-looking but harmless warnings on Windows ("symlinks not
+    supported", "unauthenticated requests to the HF Hub"). They change nothing, so hide them."""
+    import warnings
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    os.environ.setdefault("HF_HUB_VERBOSITY", "error")
+    warnings.filterwarnings("ignore", message=".*symlinks.*")
+    warnings.filterwarnings("ignore", message=".*unauthenticated requests.*")
+    try:
+        from huggingface_hub.utils import logging as hf_logging
+        hf_logging.set_verbosity_error()
+    except Exception:
+        pass
+
+
 def load_model(model_root, events=None, lang="en"):
     """Load Whisper ONCE and keep it (BUG FIX: it was reloaded every time the mic opened)."""
     size = model_name(lang)
+    _quiet_download_warnings()
     with _model_lock:
         if size in _models:
             return _models[size]
