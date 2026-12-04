@@ -49,6 +49,7 @@ SCHEMAS = {
         "smart_goals": (list, False, ("en", "fr")),
         "values": (list, False, ("id", "value", "reason")),
         "recommendations": (list, False, None),
+        "tasks": (list, False, ("time", "label_en", "label_fr")),
         "barrier_plans": (list, False, ("barrier_en", "plan_en", "barrier_fr", "plan_fr")),
     },
     "summary": {

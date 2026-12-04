@@ -19,7 +19,9 @@ MODEL_NAMES = [
 
 SCHEMA = {
     "ai": {
-        "provider": ("deepseek", str, ["deepseek", "gemini"]),
+        "provider": ("deepseek", str, ["deepseek", "openai_compatible", "gemini"]),
+        "base_url": ("", str, None),
+        "json_mode": (True, bool, None),
         "chat_model": ("deepseek-flash", str, None),
         "flag_model": ("deepseek-flash", str, None),
         "care_plan_model": ("deepseek-v4-pro", str, None),
@@ -27,6 +29,7 @@ SCHEMA = {
         "call_model": ("deepseek-flash", str, None),
         "memory_model": ("deepseek-flash", str, None),
         "conversation_style": ("natural", str, ["natural", "scripted"]),
+        "instructions_folder": ("ai_instructions", str, None),
         "thinking_level": ("off", str, ["off", "low", "medium", "high"]),
         "care_plan_thinking": ("off", str, ["off", "low", "high"]),
         "max_tokens": (2048, int, (100, 8000)),
@@ -85,6 +88,8 @@ SCHEMA = {
         "sarah_voice": ("", str, None),
         "sarah_speech_rate": (165, int, (80, 300)),
         "voice_engine": ("deepseek", str, ["deepseek", "microsoft", "computer"]),
+        "filler_after_seconds": (4.0, float, (1.0, 30.0)),
+        "echo_tail_seconds": (0.8, float, (0.2, 5.0)),
         "deepseek_voice": ("stella", str, ["stella", "tide"]),
         "natural_voice": (True, bool, None),
         "natural_voice_en": ("en-US-AvaMultilingualNeural", str, None),

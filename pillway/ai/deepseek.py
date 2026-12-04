@@ -57,8 +57,12 @@ def _ssl_context():
         return ssl.create_default_context()
 
 
-def build_body(model, system_text, user_text, max_tokens, thinking="off", json_mode=True):
-    """The JSON body DeepSeek receives (kept separate so tests and --show-ai-payload can see it)."""
+def build_body(model, system_text, user_text, max_tokens, thinking="off", json_mode=True, deepseek_thinking=True):
+    """The JSON body sent (kept separate so tests and --show-ai-payload can see it).
+
+    deepseek_thinking: add DeepSeek's own "thinking" switch. Other OpenAI-compatible services don't
+    know it, so it is left out for them.
+    """
     if json_mode and "json" not in (system_text + user_text).lower():
         system_text += "\n\nAnswer with one json object."
     body = {"model": model,
@@ -66,6 +70,8 @@ def build_body(model, system_text, user_text, max_tokens, thinking="off", json_m
             "max_tokens": int(max_tokens), "stream": False}
     if json_mode:
         body["response_format"] = {"type": "json_object"}
+    if not deepseek_thinking:
+        return body
     if thinking in (None, "off", "minimal"):
         body["thinking"] = {"type": "disabled"}
     else:
@@ -87,27 +93,34 @@ def read_reply(data):
 
 
 class DeepSeekClient:
-    """Drop-in for the old Gemini SDK object: client.models.generate_content(model, contents, config)."""
+    """Drop-in for the old Gemini SDK object: client.models.generate_content(model, contents, config).
 
-    def __init__(self, api_key, timeout_seconds=20, base_url=BASE_URL):
+    Works with ANY service that speaks the OpenAI chat-completions format (OpenAI, Groq, Mistral,
+    OpenRouter, Together, a local Ollama or LM Studio...): give its base_url. DeepSeek is the default.
+    """
+
+    def __init__(self, api_key, timeout_seconds=20, base_url=BASE_URL, deepseek_thinking=True, json_mode=True):
         self._key = api_key
         self.timeout = timeout_seconds
         self.base_url = base_url.rstrip("/")
+        self.deepseek_thinking = deepseek_thinking
+        self.json_mode = json_mode
         self.models = SimpleNamespace(generate_content=self.generate_content)
 
     def generate_content(self, model, contents, config):
         system = config.get("system_instruction") or ""
         thinking = (config.get("thinking_config") or {}).get("thinking_level", "off")
         timeout = ((config.get("http_options") or {}).get("timeout") or self.timeout * 1000) / 1000
-        json_mode = config.get("response_mime_type") == "application/json"
-        body = build_body(model, system, contents, config.get("max_output_tokens", 1024), thinking, json_mode)
+        json_mode = self.json_mode and config.get("response_mime_type") == "application/json"
+        body = build_body(model, system, contents, config.get("max_output_tokens", 1024), thinking, json_mode,
+                          self.deepseek_thinking)
         return SimpleNamespace(text=read_reply(self.post(body, timeout)))
 
     def post(self, body, timeout):
         request = urllib.request.Request(
             self.base_url + ENDPOINT, data=json.dumps(body).encode("utf-8"), method="POST",
             headers={"Content-Type": "application/json", "Accept": "application/json",
-                     "Authorization": f"Bearer {self._key}"})
+                     **({"Authorization": f"Bearer {self._key}"} if self._key else {})})
         try:
             with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as response:
                 return json.loads(response.read().decode("utf-8"))
@@ -120,7 +133,10 @@ class DeepSeekClient:
             meaning = ERRORS.get(error.code, "unexpected error")
             raise RuntimeError(f"{error.code} {meaning}" + (f": {detail[:160]}" if detail else "")) from None
         except urllib.error.URLError as error:
-            raise ConnectionError(f"couldn't reach DeepSeek ({error.reason})") from None
+            raise ConnectionError(f"couldn't reach the AI service at {self.base_url} ({error.reason})") from None
 
     def __repr__(self):   # never show the key, even in a debugger or error report
         return "DeepSeekClient(key=…%s)" % (self._key[-4:] if self._key else "none")
+
+
+OpenAICompatibleClient = DeepSeekClient     # the same connector, under the name that says what it is

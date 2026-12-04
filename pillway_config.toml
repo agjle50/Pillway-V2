@@ -9,6 +9,19 @@
 #
 #  NEVER put your API key in this file. This file is shared on GitHub.
 #  Your key goes in pillway_config.local.toml (see pillway_config.local.example.toml).
+#
+#  QUICK START: what people change most, and where
+#    Which AI service / model ...... [ai]        provider, base_url, chat_model ...
+#    How Sarah talks and behaves ... the files in ai_instructions/ (plain text; see its README.md)
+#    Sarah's name, brand colours ... [branding]  assistant_name, red, navy ...
+#    Sarah's voice on calls ........ [call]      voice_engine, deepseek_voice, natural_voice_en ...
+#    Danger numbers (BP, sugar) .... [safety]
+#    Danger words, when to flag .... data/buzzwords.json  (flag_policy at the bottom)
+#    The check-in questions ........ data/questions.json
+#    Sarah's fixed replies ......... data/advice.json
+#    Care plan template ............ data/care_plan_template.json
+#    Pharmacist review on/off ...... [pharmacist] pharmacist_review_required
+#    Demo mode (no AI, no internet)  [ai]        demo_mode
 # =============================================================================
 
 
@@ -16,12 +29,27 @@
 #  [ai]  The settings people change most: which AI model does which job.
 # -----------------------------------------------------------------------------
 [ai]
-# Which company's AI to use. Change this ONE line to switch:
-#   "deepseek" = DeepSeek (key from https://platform.deepseek.com/api_keys, starts with "sk-")
-#   "gemini"   = Google Gemini (key from https://aistudio.google.com/apikey, starts with "AIza";
-#                also run: python -m pip install google-genai)
-# If a model below belongs to the other company, that company's usual model is used instead.
+# Which AI service Sarah uses. Change this ONE line (plus base_url for "openai_compatible"):
+#   "deepseek"          = DeepSeek (what we use). Key from https://platform.deepseek.com/api_keys ("sk-...").
+#   "openai_compatible" = ANY service that speaks the OpenAI API format. Set base_url and the model names
+#                         below. Examples (check your service's docs for the exact address and models):
+#                           OpenAI      base_url = "https://api.openai.com/v1"
+#                           Groq        base_url = "https://api.groq.com/openai/v1"
+#                           Mistral     base_url = "https://api.mistral.ai/v1"
+#                           OpenRouter  base_url = "https://openrouter.ai/api/v1"
+#                           Ollama (free, runs on this computer, no key)  base_url = "http://localhost:11434/v1"
+#                         Its key goes in pillway_config.local.toml (api_key) or the AI_API_KEY variable.
+#   "gemini"            = Google Gemini. Key from https://aistudio.google.com/apikey ("AIza..."),
+#                         and run: python -m pip install google-genai
+# If a model below belongs to another company, that company's usual model is used instead
+# (except "openai_compatible", which always uses the names you write below).
 provider = "deepseek"
+# The service's address. Leave "" for DeepSeek and Gemini (they have fixed addresses).
+base_url = ""
+# Ask the AI to answer in strict JSON. Keep true; set false only if your service rejects "response_format".
+json_mode = true
+# Folder with Sarah's instructions (plain text, editable: see ai_instructions/README.md).
+instructions_folder = "ai_instructions"
 
 # One model per job. Change any one line to switch that job's model.
 #   "deepseek-flash"   fast and cheap: chats, calls, safety checks, memory
@@ -166,6 +194,11 @@ sarah_speech_rate = 165
 #   "microsoft" = the free Microsoft neural voice below (lifelike, but its speed varies a lot: 1 to 12 s)
 #   "computer"  = the computer's own built-in voice (offline, robotic)
 voice_engine = "deepseek"
+# If Sarah's reply isn't ready after this many seconds on a call, she says "One moment, let me think."
+filler_after_seconds = 4.0
+# How long the microphone stays closed after Sarah stops talking, so she never hears her own voice
+# (raise it if Sarah answers herself through loud speakers).
+echo_tail_seconds = 0.8
 # DeepSeek's voices: "stella" (female) or "tide" (male).
 deepseek_voice = "stella"
 # Natural voice: a lifelike Microsoft neural voice (needs internet and `pip install edge-tts`).

@@ -17,12 +17,15 @@ from ..theme import BORDER, GREEN, GREEN_SOFT, INK, RED, RED_SOFT, TEXT_DARK, TE
 
 # What a key looks like for each company. DeepSeek keys start with "sk-", Google keys with "AIza".
 KEY_PATTERNS = {"deepseek": re.compile(r"^sk-[0-9A-Za-z]{20,}$"),
-                "gemini": re.compile(r"^AIza[0-9A-Za-z_\-]{30,}$")}
+                "gemini": re.compile(r"^AIza[0-9A-Za-z_\-]{30,}$"),
+                "openai_compatible": re.compile(r"^\S{8,}$")}     # any service: any key without spaces
 KEY_PATTERN = KEY_PATTERNS["gemini"]   # kept for older code and tests
 KEY_HELP = {"deepseek": ("DeepSeek API key", "Create one at platform.deepseek.com/api_keys. It starts with sk-.",
                          "DeepSeek API use is pay-as-you-go: top up your balance at platform.deepseek.com."),
             "gemini": ("Gemini API key", "Create one at aistudio.google.com/apikey (Get API key). It starts with AIza.",
-                       "Gemini API use is free up to Google's limits, then billed by Google.")}
+                       "Gemini API use is free up to Google's limits, then billed by Google."),
+            "openai_compatible": ("API key", "The key from your AI service (set its address as base_url in "
+                                  "pillway_config.toml).", "Billing is by your AI service.")}
 
 
 def connection_hint(text, model, provider):
@@ -122,8 +125,8 @@ class AIConnectionMixin:
         key = clean_key(self.ai_key_entry.get() if getattr(self, "ai_key_entry", None) else "")
         provider = get_settings().ai.provider
         if not KEY_PATTERNS[provider].match(key):
-            start = "sk-" if provider == "deepseek" else "AIza"
-            self.ai_connection_status = f"✕ That doesn't look like a {KEY_HELP[provider][0]} (it should start with {start})."
+            start = {"deepseek": " (it should start with sk-)", "gemini": " (it should start with AIza)"}.get(provider, "")
+            self.ai_connection_status = f"✕ That doesn't look like a {KEY_HELP[provider][0]}{start}."
             self.render()
             return
         settings = get_settings()

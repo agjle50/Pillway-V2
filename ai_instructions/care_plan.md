@@ -16,6 +16,9 @@ Do this:
 3. `recommendations`: ids from `plan_so_far.allowed_recommendations` that fit this patient's answers.
    Only those ids; never invent one.
 4. `barrier_plans`: for each barrier they named, one practical plan.
+5. `tasks`: 2 to 5 daily reminders that follow from what THEY said in the conversation (their routine,
+   the times they mentioned, their goal): e.g. they check their sugar "at 8 am" -> "8:00 AM", they want
+   to walk after dinner -> "7:00 PM". Time as "H:MM AM/PM". Never a medication reminder.
 
 Rules: plain everyday language (grade 6), no medication advice, no doses, no diagnosis. If the
 pharmacist turned on "Avoid weight talk", never mention weight or BMI. Adapt to readiness:
@@ -26,4 +29,5 @@ Answer ONLY with JSON:
 {"smart_goals": [{"en": "...", "fr": "..."}],
  "values": [{"id": "exercise_target", "value": "90", "reason": "..."}],
  "recommendations": ["coaching", "labs"],
- "barrier_plans": [{"barrier_en": "...", "plan_en": "...", "barrier_fr": "...", "plan_fr": "..."}]}
+ "barrier_plans": [{"barrier_en": "...", "plan_en": "...", "barrier_fr": "...", "plan_fr": "..."}],
+ "tasks": [{"time": "7:00 PM", "label_en": "Walk 15 minutes after dinner", "label_fr": "Marchez 15 minutes après le souper"}]}

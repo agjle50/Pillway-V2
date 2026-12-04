@@ -35,13 +35,15 @@ PROVIDER_MODELS = {
     "gemini": {"chat": "gemini-3.8-flash", "call": "gemini-3.5-flash-lite", "flag": "gemini-3.5-flash-lite",
                "memory": "gemini-3.5-flash-lite", "summary": "gemini-3.8-flash", "care_plan": "gemini-3.8-flash"},
 }
-PROVIDER_NAMES = {"deepseek": "DeepSeek", "gemini": "Gemini"}
+PROVIDER_MODELS["openai_compatible"] = {}      # no defaults: use the model names in pillway_config.toml
+PROVIDER_NAMES = {"deepseek": "DeepSeek", "gemini": "Gemini", "openai_compatible": "your AI service"}
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0")
 
 
 def model_for(job, ai):
     """The model a job uses: the configured one if it belongs to the provider, else its default."""
     configured = getattr(ai, f"{job}_model", "") or ""
-    if configured.lower().startswith(ai.provider):
+    if ai.provider == "openai_compatible" or configured.lower().startswith(ai.provider):
         return configured
     return PROVIDER_MODELS[ai.provider][job]
 
@@ -64,8 +66,17 @@ class AIClient:
         self._cool_until = {}       # model -> time when the AI company's "too many requests" pause ends
         self.unavailable_reason = ""
         self._sdk = None
-        if self.settings.ai.demo_mode:
+        ai = self.settings.ai
+        local = any(host in (ai.base_url or "") for host in LOCAL_HOSTS)
+        if ai.demo_mode:
             self.unavailable_reason = "Demo mode is on (scripted replies, no AI)."
+        elif ai.provider == "openai_compatible" and not ai.base_url:
+            self.unavailable_reason = ('provider = "openai_compatible" needs base_url (the service\'s address, '
+                                       'e.g. "https://api.openai.com/v1") under [ai] in pillway_config.toml.')
+        elif ai.provider == "openai_compatible" and (self.settings.api_key or local):
+            from .deepseek import OpenAICompatibleClient
+            self._sdk = OpenAICompatibleClient(self.settings.api_key, ai.timeout_seconds, base_url=ai.base_url,
+                                               deepseek_thinking="deepseek.com" in ai.base_url, json_mode=ai.json_mode)
         elif not self.settings.api_key:
             name = PROVIDER_NAMES[self.settings.ai.provider]
             self.unavailable_reason = f"No {name} API key found, so the app is using demo mode."
@@ -73,7 +84,8 @@ class AIClient:
             self.unavailable_reason = key_problem(self.settings.ai.provider, self.settings.api_key)
         elif self.settings.ai.provider == "deepseek":
             from .deepseek import DeepSeekClient
-            self._sdk = DeepSeekClient(self.settings.api_key, self.settings.ai.timeout_seconds)
+            self._sdk = DeepSeekClient(self.settings.api_key, self.settings.ai.timeout_seconds,
+                                       base_url=ai.base_url or "https://api.deepseek.com", json_mode=ai.json_mode)
         else:
             try:
                 from google import genai
@@ -92,7 +104,7 @@ class AIClient:
         if ai.deidentify_before_ai:
             user_text = redact_text(user_text, profile or {})
         model = model_for(job, ai)
-        if ai.provider == "deepseek":
+        if ai.provider in ("deepseek", "openai_compatible"):
             # DeepSeek thinks by default (slow). Only the care plan may think; everything else is "off".
             thinking = ai.care_plan_thinking if job == "care_plan" else (
                 "off" if job in FAST_JOBS else ai.thinking_level)

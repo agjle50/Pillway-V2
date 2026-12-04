@@ -102,9 +102,14 @@ def mic_should_listen(state, now=None):
 
 
 def echo_tail(app):
+    """Seconds the mic stays closed after Sarah speaks: [call] echo_tail_seconds (doubled for Windows' recognizer)."""
     listener = getattr(app, "call_listener", None)
     engine = getattr(listener, "active_engine", "") if listener else ""
-    return ECHO_TAIL_SECONDS_WINDOWS if engine == "windows" else ECHO_TAIL_SECONDS
+    try:
+        base = float(get_settings().call.echo_tail_seconds)
+    except (AttributeError, TypeError, ValueError):
+        base = ECHO_TAIL_SECONDS
+    return base * 2 if engine == "windows" else base
 
 
 def apply_mic_gate(app):
@@ -277,7 +282,8 @@ class CallAudioMixin:
         state = self.call_state
         since = state.get("waiting_since")
         if (not since or state.get("filler_said") or not state.get("speaker_enabled")
-                or state.get("sarah_speaking") or time.monotonic() - since < FILLER_AFTER_SECONDS):
+                or state.get("sarah_speaking") or time.monotonic() - since < getattr(
+                    get_settings().call, "filler_after_seconds", FILLER_AFTER_SECONDS)):
             return
         if self.patient_id not in self.service.busy:
             return

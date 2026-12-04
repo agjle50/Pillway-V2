@@ -82,6 +82,22 @@ paste the key and press **Save and connect**. It tests the connection for you.
 the environment variable `DEEPSEEK_API_KEY`, or copy `.env.example` to `.env`.)
 **Never** start the app with `--demo` if you want the real AI: that forces scripted replies.
 
+### Use a different AI service
+
+DeepSeek is the default, but **any service that speaks the OpenAI API format** works: OpenAI, Groq,
+Mistral, OpenRouter, Together, or a free local model with Ollama / LM Studio. In `pillway_config.toml`:
+
+```toml
+[ai]
+provider = "openai_compatible"
+base_url = "https://api.openai.com/v1"     # your service's address (Ollama: "http://localhost:11434/v1")
+chat_model = "the-model-name"              # and the other *_model lines
+```
+
+Put that service's key in **Settings → AI connection** (or `AI_API_KEY`). Then run
+`python Pillway.py --check-ai`. Google Gemini is `provider = "gemini"`. Note: DeepSeek's voice only works
+with a DeepSeek key; with another service Sarah uses the Microsoft or computer voice.
+
 ## Demo mode and Reset demo
 
 - **Demo mode** = Sarah uses built-in, realistic replies. No key, no internet, instant. Use it for
@@ -179,6 +195,8 @@ Everything lives in **`pillway_config.toml`** (heavily commented). Save, then re
 | **Voice not working (read-aloud or microphone)** | First run **`python Pillway.py --check-voice`**. It speaks a test sentence, listens for 4 seconds, and prints **PROBLEM** lines with the fix for each one. |
 | **Microphone hears nothing** | Windows: **Settings → Privacy & security → Microphone** → turn on *Microphone access* **and** *Let desktop apps access your microphone*, then restart VS Code. Mac: **System Settings → Privacy & Security → Microphone** → allow Terminal / VS Code. |
 | **Speech-to-text never types anything** | The first use downloads a ~40 MB offline model (needs internet once; do it before the venue). On Windows, if that can't work, the app switches to Windows' built-in speech recognition automatically (`speech_to_text_engine = "auto"` in `pillway_config.toml`; set `"windows"` to force it). You can always tap **Switch to chat**. |
+| **Sarah's voice changes during a call** | Fixed: one voice is chosen when the call starts and kept for the whole call. The terminal shows `Sarah's voice for this call: deepseek` once, and `spoke with deepseek` for every line. |
+| **Something is flagged too easily / not enough** | Edit `flag_policy` at the bottom of `data/buzzwords.json`: emergency topics (911), what is flagged at once, and the words that make a follow-up answer "serious". |
 | **Sarah is slow to start talking on a call** | Use `voice_engine = "deepseek"` (default). Run with the terminal open: `DeepSeek voice starts (after_request=…)` shows the voice delay and `speech transcribed (seconds=…)` the speech-recognition time. If transcription is slow, keep `whisper_model = "base"`. |
 | **Sarah answers herself on a call** (hears her own voice through the speakers) | Fixed: the mic is closed while she talks and for ~1 s after. Run with the terminal visible: lines like `mic OFF (reason=Sarah is talking)` and `heard (DROPPED)` show it working. If it still happens, use headphones or raise the tail (`ECHO_TAIL_SECONDS` in `pillway/ui/patient/call_audio.py`). |
 | **Read-aloud is silent** | The app uses the computer's own voice (PowerShell speech on Windows, `say` on Mac). Check the volume and the output device. `--check-voice` shows the exact error. |
@@ -234,7 +252,7 @@ pillway/
     brain.py                       one interface for real AI and demo mode, with fallback
     demo_mode.py                   offline replies with the same JSON shape as the AI
     parsers.py                     checks the AI's JSON; unknown fields are dropped
-    prompts/                       Sarah's instructions + worked examples (plain text)
+    (Sarah's instructions now live in ai_instructions/ at the top of the project)
   storage/                       saving data
     patient_store.py               ONE file per patient = one source of truth
     json_store.py, file_lock.py    safe saving shared by two windows
@@ -299,7 +317,7 @@ tools/generate_french_review.py  rebuilds docs/french_review.md
 1. Open `data/care_plan_template.json`. 2. Add a section `{ "id", "en", "fr", "ai_lifestyle", "lines": [...] }` in the right order.
 3. Use `"kind": "target"` and `{blank}` for anything the pharmacist must set. 4. Restart; drafts made after this include it.
 
-**Change Sarah's instructions**: edit `pillway/ai/prompts/system_prompt.md` (and the examples in `prompts/examples/`).
+**Change Sarah's instructions**: edit the plain-text files in `ai_instructions/` (see `ai_instructions/README.md`: rules, conversation, safety check, care plan, memory…). No code needed.
 The hard safety rules are ALSO enforced in code, so a prompt edit can't remove them.
 
 **Change a colour**: brand colours are in `[branding]` of `pillway_config.toml`; others in `pillway/ui/theme.py`.
@@ -343,7 +361,7 @@ and the team's original tests (robot, chat history, profiles, speech, app data c
 | Tier 1 / 2 / 3 | Urgent (red, pharmacist now) / Watch (amber) / background context only (never an alert). |
 | De-identify | Swap the name for "Patient A" and remove contact details before the AI sees anything. |
 | Demo mode | Sarah uses built-in replies: no AI, no internet. |
-| System prompt | Sarah's written instructions (`ai/prompts/system_prompt.md`). No model "training" happens. |
+| System prompt | Sarah's written instructions (`ai_instructions/sarah_rules.md` and the other files there). No model "training" happens. |
 | Care plan | The patient's personal plan in Pillway's template: goals, A1C, blood pressure, cholesterol, medications, exercise, sensors, barriers. |
 | Check-in | A short chat or call between pharmacist calls, one topic a week (fibre, foot care…). |
 | CASL | Canada's Anti-Spam Law: reminders only after the patient says yes, and easy to turn off. |

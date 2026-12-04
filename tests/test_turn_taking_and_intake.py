@@ -10,7 +10,7 @@ from tests.helpers import use_temp_settings
 
 use_temp_settings()
 
-from pillway.ai.brain import MEMORY_PROMPT, patient_context  # noqa: E402
+from pillway.ai.brain import instructions, patient_context  # noqa: E402
 from pillway.app import PillwayApp  # noqa: E402
 from pillway.core import intake  # noqa: E402
 from pillway.core.conversation_service import ConversationService  # noqa: E402
@@ -166,7 +166,7 @@ class NeverPresumeTests(unittest.TestCase):
         self.assertTrue(record["health_profile"]["areas_to_explore"])
 
     def test_memory_keeps_medical_details_only(self):
-        self.assertIn("Do NOT keep small talk", MEMORY_PROMPT)
+        self.assertIn("Do NOT keep small talk", instructions("memory"))
 
 
 if __name__ == "__main__":
@@ -513,3 +513,39 @@ class JudgeFeedbackTests(unittest.TestCase):
         self.assertIsNone(record["care_plan"])
         self.assertIn("pharmacist to give you a call", record["messages"][-1]["text"])
         self.assertTrue(any("almost everything" in r["reason"] for r in record["pharmacist_requests"]))
+
+
+class TaskTests(unittest.TestCase):
+    def _plan_for(self, answers, ai_plan=None):
+        from pillway.core import care_plan, tasks
+        use_temp_settings()
+        service = ConversationService()
+        record, _ = service.submit_intake("maria", {**GOOD_FORM, "conditions": ["type2", "hypertension"]})
+        for qid, text in answers.items():
+            record["conversation"]["answers"][qid] = {"value": text, "text": text, "time": "now"}
+        record["care_plan"] = care_plan.build_draft(record, ai_plan or {}, "ai")
+        return tasks.generate(record)
+
+    def test_tasks_follow_what_was_said_not_a_fixed_schedule(self):
+        early = self._plan_for({"blood_pressure": "142/90 at 6 am", "blood_sugar": "6.8 at 6:30 am"})
+        late = self._plan_for({"blood_pressure": "135/85 at 9 pm", "blood_sugar": "7.2 before breakfast"})
+        times = lambda ts, word: next(f"{t['time']} {t['ampm']}" for t in ts if word in t["label_en"])
+        self.assertEqual(times(early, "blood pressure"), "6:00 AM")
+        self.assertEqual(times(late, "blood pressure"), "9:00 PM")
+        self.assertEqual(times(early, "blood sugar"), "6:30 AM")
+        self.assertNotEqual([(t["time"], t["ampm"]) for t in early], [(t["time"], t["ampm"]) for t in late])
+
+    def test_goals_become_tasks_at_the_time_they_name(self):
+        ts = self._plan_for({}, {"smart_goals": [{"en": "Walk 15 minutes after lunch, 5 days a week, for 4 weeks.",
+                                                  "fr": "Marchez."}]})
+        walk = next(t for t in ts if t["label_en"].startswith("Walk 15 minutes"))
+        self.assertEqual((walk["time"], walk["ampm"]), ("1:00", "PM"))
+
+    def test_ai_tasks_are_used_but_never_medication(self):
+        ts = self._plan_for({}, {"tasks": [{"time": "7:15 AM", "label_en": "Stretch for 5 minutes", "label_fr": "Étirez-vous"},
+                                           {"time": "8:00 AM", "label_en": "Take your metformin", "label_fr": "x"},
+                                           {"time": "whenever", "label_en": "Drink water", "label_fr": "x"}]})
+        labels = [t["label_en"] for t in ts]
+        self.assertIn("Stretch for 5 minutes", labels)
+        self.assertFalse(any("metformin" in l.lower() for l in labels))
+        self.assertNotIn("Drink water", labels)                        # no valid time

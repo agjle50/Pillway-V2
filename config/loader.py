@@ -101,7 +101,7 @@ def _safety_net(root):
     return warnings
 
 
-PROVIDER_ENV_VARS = {"deepseek": "DEEPSEEK_API_KEY", "gemini": "GEMINI_API_KEY"}
+PROVIDER_ENV_VARS = {"deepseek": "DEEPSEEK_API_KEY", "gemini": "GEMINI_API_KEY", "openai_compatible": "AI_API_KEY"}
 KEY_PREFIX = {"deepseek": "sk-", "gemini": "AIza"}
 
 
