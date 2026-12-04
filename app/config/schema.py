@@ -39,7 +39,7 @@ SCHEMA = {
         "ai_safety_layer_enabled": (True, bool, None),
         "deidentify_before_ai": (True, bool, None),
         "api_key_env_var": ("DEEPSEEK_API_KEY", str, None),
-        "api_key": ("", str, None),  # only allowed in pillway_config.local.toml
+        "api_key": ("", str, None),  # old way (pillway_config.local.toml); the key now goes in API_KEY.txt
     },
     "safety": {
         "blood_sugar_low": (3.9, float, (1.0, 10.0)),

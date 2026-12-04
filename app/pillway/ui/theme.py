@@ -1,6 +1,6 @@
 """Colours, fonts and sizes for the whole UI (the one theme file).
 
-Read by: every screen file. Brand colours come from [branding] in pillway_config.toml,
+Read by: every screen file. Brand colours come from [branding] in settings.toml,
 so Pillway can re-skin the app without touching code.
 Change a colour here only if it is NOT a brand colour (brand colours live in the config).
 """

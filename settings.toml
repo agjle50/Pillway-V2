@@ -8,7 +8,8 @@
 #    * Check your changes with:   python Pillway.py --check-config
 #
 #  NEVER put your API key in this file. This file is shared on GitHub.
-#  Your key goes in pillway_config.local.toml (see pillway_config.local.example.toml).
+#  Your key goes in API_KEY.txt (made for you the first time the app starts), or paste it in
+#  the app: Settings > AI connection.
 #
 #  QUICK START: what people change most, and where
 #    Which AI service / model ...... [ai]        provider, base_url, chat_model ...
@@ -38,7 +39,7 @@
 #                           Mistral     base_url = "https://api.mistral.ai/v1"
 #                           OpenRouter  base_url = "https://openrouter.ai/api/v1"
 #                           Ollama (free, runs on this computer, no key)  base_url = "http://localhost:11434/v1"
-#                         Its key goes in pillway_config.local.toml (api_key) or the AI_API_KEY variable.
+#                         Its key goes in API_KEY.txt (or the AI_API_KEY variable).
 #   "gemini"            = Google Gemini. Key from https://aistudio.google.com/apikey ("AIza..."),
 #                         and run: python -m pip install google-genai
 # If a model below belongs to another company, that company's usual model is used instead

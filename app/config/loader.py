@@ -1,10 +1,13 @@
-"""Reads pillway_config.toml, pillway_config.local.toml and .env into one `settings` object.
+"""Reads settings.toml and API_KEY.txt into one `settings` object.
 
 Read by: everything that needs a setting calls `get_settings()`.
-This is the ONLY code that opens the config files or .env (rule of the codebase).
+This is the ONLY code that opens the settings files (rule of the codebase).
 
-Order (later wins): built-in defaults -> pillway_config.toml -> pillway_config.local.toml.
-API key order: environment variable -> local file `api_key` -> .env -> none (demo mode).
+Two files, both in the project folder:
+  settings.toml  every setting (shared with the team on GitHub)
+  API_KEY.txt    just the AI key, on one line (stays on this computer, never uploaded)
+Older setups keep working: pillway_config.toml is read if settings.toml is missing, and a key in
+pillway_config.local.toml, .env or an environment variable is still found (API_KEY.txt wins).
 """
 
 import os
@@ -17,11 +20,50 @@ from types import SimpleNamespace
 from .schema import SCHEMA
 from .validation import ConfigError, cross_checks, validate
 
-# The project folder (the one with Pillway.py and pillway_config.toml). The code lives in app/ inside it.
+# The project folder (the one with Pillway.py and settings.toml). The code lives in app/ inside it.
 ROOT = Path(__file__).resolve().parents[2]
 CODE_FOLDER = ROOT / "app"
-SHARED_FILE = "pillway_config.toml"
-LOCAL_FILE = "pillway_config.local.toml"
+SHARED_FILE = "settings.toml"
+KEY_FILE = "API_KEY.txt"
+LEGACY_SHARED_FILE = "pillway_config.toml"      # older name of settings.toml
+LOCAL_FILE = "pillway_config.local.toml"   # older place for the key / personal overrides (still read)
+KEY_FILE_TEMPLATE = """# Paste your AI key on the line below (DeepSeek keys start with sk-), save, then restart the app.
+# Or paste it in the app: Settings > AI connection. This file never leaves your computer.
+
+"""
+
+
+def read_key_file(root):
+    """The key in API_KEY.txt: the first line that isn't empty or a # note."""
+    path = Path(root) / KEY_FILE
+    if not path.exists():
+        return ""
+    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if line.strip() and not line.strip().startswith("#"):
+            return clean_key(line)
+    return ""
+
+
+def write_key_file(root, key):
+    path = Path(root) / KEY_FILE
+    path.write_text(KEY_FILE_TEMPLATE + key + "\n", encoding="utf-8")
+    return path
+
+
+def ensure_key_file(root=None):
+    """Create API_KEY.txt the first time the app starts; move a key from the old local file into it."""
+    root = Path(root) if root else ROOT
+    path = root / KEY_FILE
+    if path.exists():
+        return path
+    legacy = ""
+    local = root / LOCAL_FILE
+    if local.exists():
+        try:
+            legacy = clean_key(str(_read_toml(local).get("ai", {}).get("api_key", "")))
+        except Exception:
+            legacy = ""
+    return write_key_file(root, legacy)
 # what a Google (Gemini) or DeepSeek API key looks like (used to spot a key pasted in the wrong file)
 KEY_PATTERN = re.compile(r"AIza[0-9A-Za-z_\-]{30,}|sk-[0-9A-Za-z]{24,}")
 
@@ -87,19 +129,19 @@ def _file_contains_key(path):
 
 def _safety_net(root):
     """Refuse to start if a real-looking key sits in a shared or committed file."""
-    for name in (SHARED_FILE, LOCAL_FILE, ".env", f"{LOCAL_FILE.replace('.toml', '.example.toml')}"):
+    for name in (SHARED_FILE, LEGACY_SHARED_FILE, KEY_FILE, LOCAL_FILE, ".env"):
         path = root / name
         if not _file_contains_key(path):
             continue
-        if name == SHARED_FILE or _is_tracked_by_git(root, path):
+        if name in (SHARED_FILE, LEGACY_SHARED_FILE) or _is_tracked_by_git(root, path):
             raise ConfigError(
                 f"An API key was found in {name}, which is shared on GitHub. "
-                f"Remove your API key from this file and put it in {LOCAL_FILE}."
+                f"Remove your API key from this file and put it in {KEY_FILE}."
             )
     warnings = []
     gitignore = root / ".gitignore"
-    if not gitignore.exists() or LOCAL_FILE not in gitignore.read_text(encoding="utf-8"):
-        warnings.append(f".gitignore does not list {LOCAL_FILE}; your key could be committed by accident.")
+    if not gitignore.exists() or KEY_FILE not in gitignore.read_text(encoding="utf-8"):
+        warnings.append(f".gitignore does not list {KEY_FILE}; your key could be uploaded by accident.")
     return warnings
 
 
@@ -120,12 +162,14 @@ def find_api_keys(root, values, env):
 
     BUG FIX ("it pulls the wrong API key"): a key in the computer's settings (environment
     variable) or .env used to beat the key you saved in the app, so an old key silently won.
-    Now the key saved in the app (pillway_config.local.toml) comes first.
+    Now the key saved in the app (API_KEY.txt) comes first.
     """
     names = list(dict.fromkeys(filter(None, [values["ai"]["api_key_env_var"],
                                              PROVIDER_ENV_VARS.get(values["ai"]["provider"], ""),
                                              *PROVIDER_ENV_VARS.values()])))
     found = []
+    if read_key_file(root):
+        found.append((read_key_file(root), KEY_FILE))
     if values["ai"]["api_key"]:
         found.append((clean_key(values["ai"]["api_key"]), LOCAL_FILE))
     for env_name in names:
@@ -156,6 +200,8 @@ def load_settings(root=None, env=None):
     all_errors, all_warnings = [], _safety_net(root)
 
     shared_path, local_path = root / SHARED_FILE, root / LOCAL_FILE
+    if not shared_path.exists() and (root / LEGACY_SHARED_FILE).exists():
+        shared_path = root / LEGACY_SHARED_FILE          # an older copy of the project
     if not shared_path.exists():
         all_warnings.append(f"{SHARED_FILE} was not found, so built-in defaults are used.")
     for path in (shared_path, local_path):
@@ -163,7 +209,7 @@ def load_settings(root=None, env=None):
             continue
         clean, errors, warnings = validate(_read_toml(path), path.name)
         if path == shared_path and clean.get("ai", {}).get("api_key"):
-            errors.append(f"{SHARED_FILE}: `api_key` is not allowed here. Put it in {LOCAL_FILE}.")
+            errors.append(f"{shared_path.name}: `api_key` is not allowed here. Put your key in {KEY_FILE}.")
         all_errors += errors
         all_warnings += warnings
         for section, section_values in clean.items():

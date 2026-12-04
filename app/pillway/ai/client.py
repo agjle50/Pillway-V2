@@ -2,10 +2,10 @@
 
 Called by: ai/brain.py. Everything else goes through the brain, so demo mode and the real
 API are interchangeable.
-- Which company: `provider = "deepseek"` or `"gemini"` in pillway_config.toml. That one line is
+- Which company: `provider = "deepseek"` or `"gemini"` in settings.toml. That one line is
   enough: if a job's model name belongs to the other company, that company's default model for
   the job is used instead (PROVIDER_MODELS below).
-- The model for each job (chat, call, flag, memory, care_plan, summary) comes from pillway_config.toml.
+- The model for each job (chat, call, flag, memory, care_plan, summary) comes from settings.toml.
 - Every outgoing message is de-identified here as a last safety net (core/deidentify.py).
 - Replies are requested as JSON; timeouts, a retry, plain-English errors; never prints or logs the key.
 - Runs in a background thread (the UI never calls this directly).
@@ -27,7 +27,7 @@ THINKING_TOKENS = 6000      # when a model "thinks", its thinking counts toward 
 RATE_LIMIT_WORDS = ("429", "resource_exhausted", "quota", "rate limit", "too many requests")
 KEY_LIKE = re.compile(r"AIza[0-9A-Za-z_\-]{10,}|sk-[0-9A-Za-z]{10,}")
 
-# Default model per job for each company. A job uses the model from pillway_config.toml when that
+# Default model per job for each company. A job uses the model from settings.toml when that
 # model belongs to the chosen provider; otherwise the default below (so switching is one line).
 PROVIDER_MODELS = {
     "deepseek": {"chat": "deepseek-flash", "call": "deepseek-flash", "flag": "deepseek-flash",
@@ -35,7 +35,7 @@ PROVIDER_MODELS = {
     "gemini": {"chat": "gemini-3.8-flash", "call": "gemini-3.5-flash-lite", "flag": "gemini-3.5-flash-lite",
                "memory": "gemini-3.5-flash-lite", "summary": "gemini-3.8-flash", "care_plan": "gemini-3.8-flash"},
 }
-PROVIDER_MODELS["openai_compatible"] = {}      # no defaults: use the model names in pillway_config.toml
+PROVIDER_MODELS["openai_compatible"] = {}      # no defaults: use the model names in settings.toml
 PROVIDER_NAMES = {"deepseek": "DeepSeek", "gemini": "Gemini", "openai_compatible": "your AI service"}
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0")
 
@@ -72,7 +72,7 @@ class AIClient:
             self.unavailable_reason = "Demo mode is on (scripted replies, no AI)."
         elif ai.provider == "openai_compatible" and not ai.base_url:
             self.unavailable_reason = ('provider = "openai_compatible" needs base_url (the service\'s address, '
-                                       'e.g. "https://api.openai.com/v1") under [ai] in pillway_config.toml.')
+                                       'e.g. "https://api.openai.com/v1") under [ai] in settings.toml.')
         elif ai.provider == "openai_compatible" and (self.settings.api_key or local):
             from .deepseek import OpenAICompatibleClient
             self._sdk = OpenAICompatibleClient(self.settings.api_key, ai.timeout_seconds, base_url=ai.base_url,

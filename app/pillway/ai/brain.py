@@ -19,7 +19,7 @@ from .client import OK, AIClient
 from .demo_mode import DemoBrain
 
 # Sarah's instructions are plain text files that anyone on the team can edit (no code):
-# see ai_instructions/README.md. The folder is set by [ai] instructions_folder in pillway_config.toml.
+# see ai_instructions/README.md. The folder is set by [ai] instructions_folder in settings.toml.
 INSTRUCTION_FILES = {"rules": "sarah_rules.md", "conversation": "conversation.md", "safety": "safety_check.md",
                      "care_plan": "care_plan.md", "recap": "pharmacist_recap.md", "memory": "memory.md",
                      "health_profile": "health_profile.md", "translate": "translate.md"}

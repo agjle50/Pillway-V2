@@ -8,7 +8,7 @@ to be sure). Each file is written in everyday English for the AI.
 |---|---|
 | `sarah_rules.md` | Who Sarah is, her **hard safety rules** (no medication advice, no diagnosis, protein rule…), tone. Applies to everything. |
 | `conversation.md` | How Sarah **chats and calls**: natural tone, asking the check-in questions, small talk, following up on symptoms, staying on Pillway's program. |
-| `safety_check.md` | The AI's **second safety check** on every patient message: what counts as an emergency (911), urgent, or "ask how bad first". The pharmacy's thresholds are filled in automatically from `[safety]` in `pillway_config.toml`. |
+| `safety_check.md` | The AI's **second safety check** on every patient message: what counts as an emergency (911), urgent, or "ask how bad first". The pharmacy's thresholds are filled in automatically from `[safety]` in `settings.toml`. |
 | `care_plan.md` | How the AI fills in the **care plan**: SMART goals, suggested values, recommendations (only from Pillway's list), daily tasks. |
 | `pharmacist_recap.md` | The **3-line recap** the pharmacist sees. |
 | `memory.md` | What Sarah **remembers** between conversations (health details only). |
@@ -25,7 +25,7 @@ to be sure). Each file is written in everyday English for the AI.
 - **Safety still has a second layer in code**: the danger-word lists in `data/buzzwords.json` and the
   reply checker (`app/pillway/core/output_guard.py`) work even if these files are changed.
 - Want a different folder (for example to try a new version of the instructions)? Copy this folder and
-  set `instructions_folder = "your_folder"` under `[ai]` in `pillway_config.toml`.
+  set `instructions_folder = "your_folder"` under `[ai]` in `settings.toml`.
 - Other things you can change without code: the check-in questions (`data/questions.json`), Sarah's fixed
   replies (`data/advice.json`), the care plan template and recommendations (`data/care_plan_template.json`),
-  danger words and when to flag (`data/buzzwords.json`), and every setting in `pillway_config.toml`.
+  danger words and when to flag (`data/buzzwords.json`), and every setting in `settings.toml`.

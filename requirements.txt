@@ -2,7 +2,7 @@
 # Python 3.11 or newer is required (the code was written for Python 3.14).
 
 # AI: DeepSeek (the default) needs NO extra package (the app uses Python's own web client).
-# Only if you switch to Google Gemini (provider = "gemini" in pillway_config.toml), also run:
+# Only if you switch to Google Gemini (provider = "gemini" in settings.toml), also run:
 #   python -m pip install google-genai
 # Up-to-date web certificates (fixes "certificate verify failed" on some Macs)
 certifi

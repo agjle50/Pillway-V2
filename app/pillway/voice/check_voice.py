@@ -106,7 +106,7 @@ def check_voice():
         _ok("Sarah's voice: natural neural voice (needs internet; falls back to the computer's voice)")
     else:
         _bad("Sarah's voice: the computer's built-in voice (sounds robotic)",
-             "python -m pip install edge-tts   (and check natural_voice = true in pillway_config.toml)")
+             "python -m pip install edge-tts   (and check natural_voice = true in settings.toml)")
     if whisper_input.available():
         _ok(f"Understanding you: Whisper '{settings.whisper_model}' model (most accurate)")
     else:
@@ -116,7 +116,7 @@ def check_voice():
     ai = _gs().ai
     if ai.demo_mode or not _gs().api_key:
         _bad("Sarah's brain: DEMO MODE (scripted replies, no real conversation)",
-             "add your API key to pillway_config.local.toml and set demo_mode = false")
+             "add your API key to API_KEY.txt and set demo_mode = false")
     else:
         _ok(f"Sarah's brain: live AI, '{ai.conversation_style}' conversation")
 
