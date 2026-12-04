@@ -20,7 +20,8 @@ from .demo_mode import DemoBrain
 
 # Sarah's instructions are plain text files that anyone on the team can edit (no code):
 # see ai_instructions/README.md. The folder is set by [ai] instructions_folder in settings.toml.
-INSTRUCTION_FILES = {"rules": "sarah_rules.md", "conversation": "conversation.md", "safety": "safety_check.md",
+INSTRUCTION_FILES = {"rules": "sarah_rules.md", "conversation": "conversation.md", "chat": "chat.md",
+                     "call": "call.md", "safety": "safety_check.md",
                      "care_plan": "care_plan.md", "recap": "pharmacist_recap.md", "memory": "memory.md",
                      "health_profile": "health_profile.md", "translate": "translate.md"}
 
@@ -48,12 +49,19 @@ def system_prompt(lang="en"):
     return text + "\n\n# Worked examples\n\n" + _examples()
 
 
-def conversation_system_prompt(lang="en"):
-    """Natural mode: the same persona and hard rules, but Sarah writes the whole reply."""
+def conversation_system_prompt(lang="en", channel="chat"):
+    """Natural mode: the same persona and hard rules, but Sarah writes the whole reply.
+
+    The shared conversation instructions (conversation.md) get the channel's own instructions added:
+    chat.md for a chat, call.md for a phone call (different length and style for each).
+    """
     full = system_prompt(lang)
     head = full.split("# Your job in each turn")[0]
     tail = full.split("# Existing Sarah guidance", 1)[1] if "# Existing Sarah guidance" in full else ""
     job = instructions("conversation").replace("{{", "{").replace("}}", "}")
+    channel_text = instructions("call" if channel == "call" else "chat").strip()
+    marker = "Answer ONLY with JSON in this exact shape"
+    job = job.replace(marker, channel_text + "\n\n" + marker, 1) if marker in job else job + "\n\n" + channel_text
     return head + job + "\n\n# Existing Sarah guidance" + tail
 
 
@@ -146,7 +154,7 @@ class Brain:
                 f"messages were in another language).\n\n"
                 f"<patient_message>\n{redact_text(text, record['profile'])}\n</patient_message>")
         job = "call" if channel == "call" else "chat"
-        data, status = self.client.complete(job, conversation_system_prompt(record["language"]), user, "converse",
+        data, status = self.client.complete(job, conversation_system_prompt(record["language"], channel), user, "converse",
                                             profile=record["profile"])
         if status == OK:
             data["reply"] = restore_name(data["reply"], record["profile"])

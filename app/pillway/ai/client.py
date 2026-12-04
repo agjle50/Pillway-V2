@@ -115,8 +115,12 @@ class AIClient:
         timeout = (min(ai.timeout_seconds, CALL_TIMEOUT_SECONDS) if job == "call" else
                    max(ai.timeout_seconds, CARE_PLAN_TIMEOUT_SECONDS) if job == "care_plan" else None)
         max_tokens = ai.max_tokens + (THINKING_TOKENS if thinking not in ("off", "minimal") else 0)
+        # temperature: how varied the wording is. The safety check uses its own, lower value so it
+        # judges the same message the same way every time.
+        temperature = ai.safety_temperature if job == "flag" else ai.temperature
         return {"model": model, "system": system_text, "contents": user_text,
-                "max_output_tokens": max_tokens, "thinking_level": thinking, "timeout_seconds": timeout}
+                "max_output_tokens": max_tokens, "thinking_level": thinking, "timeout_seconds": timeout,
+                "temperature": temperature}
 
     def complete(self, job, system_text, user_text, schema, profile=None):
         """Ask the AI and return (clean_json, status). status is "ok" or "unavailable"."""
@@ -164,6 +168,8 @@ class AIClient:
         config = {"system_instruction": request["system"], "max_output_tokens": request["max_output_tokens"],
                   "response_mime_type": "application/json",
                   "thinking_config": {"thinking_level": request["thinking_level"]}}
+        if request.get("temperature") is not None:
+            config["temperature"] = request["temperature"]
         if request.get("timeout_seconds"):
             config["http_options"] = {"timeout": int(request["timeout_seconds"] * 1000)}
         try:

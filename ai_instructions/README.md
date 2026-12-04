@@ -7,7 +7,9 @@ to be sure). Each file is written in everyday English for the AI.
 | File | What it controls |
 |---|---|
 | `sarah_rules.md` | Who Sarah is, her **hard safety rules** (no medication advice, no diagnosis, protein rule…), tone. Applies to everything. |
-| `conversation.md` | How Sarah **chats and calls**: natural tone, asking the check-in questions, small talk, following up on symptoms, staying on Pillway's program. |
+| `conversation.md` | What Sarah does in **both chats and calls**: natural tone, the check-in questions, small talk, following up on symptoms, staying on Pillway's program. |
+| `chat.md` | **Chat only**: reply length and style for text on screen. |
+| `call.md` | **Phone calls only**: short spoken sentences, no lists or symbols, speech-recognition mistakes, one question then stop. |
 | `safety_check.md` | The AI's **second safety check** on every patient message: what counts as an emergency (911), urgent, or "ask how bad first". The pharmacy's thresholds are filled in automatically from `[safety]` in `settings.toml`. |
 | `care_plan.md` | How the AI fills in the **care plan**: SMART goals, suggested values, recommendations (only from Pillway's list), daily tasks. |
 | `pharmacist_recap.md` | The **3-line recap** the pharmacist sees. |

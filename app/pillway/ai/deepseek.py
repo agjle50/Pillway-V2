@@ -114,6 +114,8 @@ class DeepSeekClient:
         json_mode = self.json_mode and config.get("response_mime_type") == "application/json"
         body = build_body(model, system, contents, config.get("max_output_tokens", 1024), thinking, json_mode,
                           self.deepseek_thinking)
+        if config.get("temperature") is not None:
+            body["temperature"] = config["temperature"]   # ignored by DeepSeek while it "thinks" (docs)
         return SimpleNamespace(text=read_reply(self.post(body, timeout)))
 
     def post(self, body, timeout):

@@ -172,3 +172,30 @@ class AnyAIServiceTests(unittest.TestCase):
         client = AIClient()
         self.assertFalse(client.available)
         self.assertIn("base_url", client.unavailable_reason)
+
+
+class ModelSettingsTests(unittest.TestCase):
+    def test_temperature_reaches_the_ai_and_the_safety_check_uses_its_own(self):
+        settings = use_temp_settings(demo_mode=False)
+        settings.api_key = "sk-" + "a" * 32
+        settings.ai.temperature, settings.ai.safety_temperature = 0.9, 0.1
+        client = AIClient()
+        self.assertEqual(client.build_request("chat", "s", "u")["temperature"], 0.9)
+        self.assertEqual(client.build_request("flag", "s", "u")["temperature"], 0.1)
+        sent = {}
+
+        def fake_urlopen(request, timeout, context):
+            sent.update(json.loads(request.data))
+            return answer('{"reply": "Hi"}')
+        with patch("urllib.request.urlopen", fake_urlopen):
+            client._sdk.models.generate_content(model="deepseek-flash", contents="hi",
+                                                config={"system_instruction": "json", "temperature": 0.9})
+        self.assertEqual(sent["temperature"], 0.9)
+
+    def test_calls_and_chats_get_their_own_instructions(self):
+        from pillway.ai.brain import conversation_system_prompt, instructions
+        call, chat = conversation_system_prompt("en", "call"), conversation_system_prompt("en", "chat")
+        self.assertIn(instructions("call").strip()[:60], call)
+        self.assertNotIn(instructions("call").strip()[:60], chat)
+        self.assertIn(instructions("chat").strip()[:60], chat)
+        self.assertLess(call.index("PHONE CALL"), call.index("Answer ONLY with JSON in this exact shape"))
