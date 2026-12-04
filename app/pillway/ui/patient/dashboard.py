@@ -11,9 +11,7 @@ from ..theme import (
     NAVY_DARK,
     RED,
     RADIUS,
-    RED_TEXT,
     TEXT_DARK,
-    TEXT_MUTED,
     WHITE,
 )
 from ..navigation import TABS

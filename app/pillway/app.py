@@ -61,7 +61,7 @@ from .ui.pharmacist.workspace_router import WorkspaceRouterMixin
 from .ui.profile_actions import ProfileActionsMixin
 from .ui.shell.header import HeaderMixin
 from .ui.shell.sidebar import SidebarMixin
-from .ui.theme import BASE_H, BASE_W, BORDER, SURFACE, WHITE, pick_font
+from .ui.theme import BASE_H, BASE_W, BORDER, SURFACE, pick_font
 from .ui import theme
 
 

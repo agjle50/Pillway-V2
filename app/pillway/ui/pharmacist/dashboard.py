@@ -16,7 +16,7 @@ from ...core.care_plan import blanks_to_fill, to_check
 from ...storage import app_state
 from ...storage.patient_store import display_name, initials
 from ..theme import (AMBER, AMBER_SOFT, BORDER, GREEN, GREEN_SOFT, INK, LIVE_GREEN, NAVY, PAGE_BG, RED,
-                     RED_SOFT, RED_TEXT, SHADOW, SURFACE_HIGH, BORDER_SOFT, PAGE_BG, TONAL, TEXT_DARK, TEXT_MUTED, WHITE)
+                     RED_SOFT, RED_TEXT, BORDER_SOFT, TONAL, TEXT_DARK, TEXT_MUTED, WHITE)
 
 
 def needs_attention_key(record):

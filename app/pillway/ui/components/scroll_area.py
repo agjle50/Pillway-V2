@@ -10,8 +10,8 @@ import tkinter as tk
 
 from .slim_scrollbar import SlimScrollbar
 
-from ..theme import (BORDER, FOCUS, INK, NAVY, PAGE_BG, RED, RED_DARK, RED_TEXT, SHADOW, SURFACE_HIGH, TEXT_DARK,
-                     TEXT_MUTED, WHITE)
+from ..theme import (BORDER, FOCUS, INK, NAVY, PAGE_BG, RED, RED_DARK, RED_TEXT, SHADOW, TEXT_DARK, TEXT_MUTED,
+                     WHITE)
 
 BUTTON_STYLES = {
     "primary": (RED, WHITE, RED),

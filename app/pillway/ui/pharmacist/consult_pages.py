@@ -6,7 +6,6 @@ Called by: ui/pharmacist/workspace_router.py.
 
 from ..theme import (RED_TEXT, 
     BORDER,
-    RED,
     TEXT_DARK,
     TEXT_MUTED,
     WHITE,

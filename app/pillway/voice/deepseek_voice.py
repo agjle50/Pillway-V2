@@ -115,7 +115,6 @@ _lock = threading.Lock()
 
 def _piece_pause():
     try:
-        from config import get_settings
         return float(getattr(get_settings().call, "pause_between_topics_seconds", PIECE_PAUSE))
     except Exception:
         return PIECE_PAUSE

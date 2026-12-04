@@ -13,9 +13,7 @@ from ..theme import (
     NAVY,
     PAGE_BG,
     RED,
-    SHADOW,
     SOFT_BLUE,
-    TEXT_DARK,
     TEXT_MUTED,
     WHITE,
 )
@@ -218,7 +216,7 @@ class ManageProfilesMixin:
         """A ⋮ button (three round dots). A faint grey circle appears behind it on hover."""
         size = max(28, int(self.S(38)))
         canvas = tk.Canvas(parent, width=size, height=size, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
-        circle = self.circle(canvas, 1, 1, size - 1, size - 1, fill=bg, tags="halo")
+        self.circle(canvas, 1, 1, size - 1, size - 1, fill=bg, tags="halo")
         r = max(1.6, self.S(2.4))
         for dy in (-self.S(7), 0, self.S(7)):
             cy = size / 2 + dy

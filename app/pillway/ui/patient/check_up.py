@@ -8,9 +8,7 @@ import time
 from ..theme import (
     BORDER,
     INK,
-    SURFACE_HIGH,
     RED,
-    SHADOW,
     TEXT_MUTED,
     WHITE,
 )

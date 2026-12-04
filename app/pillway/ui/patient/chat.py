@@ -11,7 +11,7 @@ from config import get_settings
 
 from ...storage.chat_history import format_chat_time, local_date_label
 from ..theme import (AMBER, AMBER_SOFT, BORDER, CHAT_BG, INK, NAV_ICON, NAVY, RED, RED_SOFT, RED_TEXT, TEXT_DARK,
-                     SURFACE_HIGH, TEXT_MUTED, TEXT_SUBTLE, WHITE)
+                     TEXT_MUTED, TEXT_SUBTLE, WHITE)
 
 # Flag labels under a patient's message: (label background, label colour, icon, words). Never colour alone.
 FLAG_LABELS = {1: (RED_SOFT, RED_TEXT, "flag", "chat.shared_urgent"), 2: (AMBER_SOFT, AMBER, "alert", "chat.shared_watch")}

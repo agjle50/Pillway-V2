@@ -21,7 +21,6 @@ def french_ui():
     global _FRENCH_UI
     if _FRENCH_UI is None:
         import json
-        from pathlib import Path
         from config import get_settings
         path = get_settings().path("data/french_ui.json")
         try:

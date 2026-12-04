@@ -9,7 +9,7 @@ from tkinter import filedialog
 
 from ...core import care_plan as plan_logic
 from ...core.content import load
-from ..theme import RED_TEXT, AMBER, AMBER_SOFT, BORDER, GREEN, GREEN_SOFT, INK, RED, TEXT_DARK, TEXT_MUTED
+from ..theme import RED_TEXT, AMBER, AMBER_SOFT, BORDER, GREEN, GREEN_SOFT, INK, TEXT_DARK, TEXT_MUTED
 
 STATUS_STYLE = {"draft": ("careplan.draft", AMBER_SOFT, AMBER), "changes_requested": ("careplan.changes", AMBER_SOFT, AMBER),
                 "approved": ("careplan.approved", GREEN_SOFT, GREEN),

@@ -349,3 +349,5 @@ class AskingLabelTests(unittest.TestCase):
         self.assertTrue(asks_about("Do you ever add anything with resistance, like light weights?", "activity"))
         self.assertTrue(asks_about("And how many drinks would you say you have in a week?", "alcohol"))
         self.assertTrue(asks_about("Et côté alcool, combien de verres par semaine?", "alcohol"))
+        # the topic word sits in the first of two questions in the same paragraph
+        self.assertTrue(asks_about("Sleeping okay is good. Have you checked your blood sugar lately? If you have, what was the last number you saw?", "blood_sugar"))

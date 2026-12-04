@@ -6,7 +6,6 @@ Called by: pillway/app.py (mixed into PillwayApp); used by every ui/ file as sel
 import math
 
 from .theme import (
-    BORDER,
     INK,
 )
 from . import theme

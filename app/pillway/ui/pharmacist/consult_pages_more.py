@@ -10,7 +10,6 @@ from ..components.slim_scrollbar import SlimScrollbar
 from ..theme import (RED_TEXT, 
     BORDER,
     INK,
-    RED,
     TEXT_DARK,
     TEXT_MUTED,
     WHITE,
