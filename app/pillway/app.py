@@ -25,6 +25,7 @@ from .ui.components.buttons import ButtonsMixin
 from .ui.components.dropdown import DropdownMixin
 from .ui.components import smooth
 from .ui.components.icons import IconMixin
+from .ui.components.motion import MotionMixin
 from .ui.components.scroll_area import ScrollAreaMixin
 from .ui.i18n import I18nMixin
 from .ui.live_sync import LiveSyncMixin
@@ -94,7 +95,7 @@ class PillwayApp(
     WorkspaceRouterMixin, ConsultPagesMixin, ConsultPagesMoreMixin,
     # shared shell and components
     SidebarMixin, HeaderMixin, DropdownMixin, ScrollAreaMixin, ButtonsMixin, IconMixin,
-    I18nMixin, CanvasHelpersMixin,
+    I18nMixin, CanvasHelpersMixin, MotionMixin,
     tk.Tk,
 ):
     def __init__(self, start_role=""):

@@ -37,6 +37,7 @@ class ChatActionsMixin:
         if gate and gate():      # a brand-new patient answers the questionnaire first
             return
         self._cancel_checkup_animation()
+        self._chat_seen = None          # the history already there doesn't animate in
         self.call_open = False
         self.chat_open = True
         self.dropdown = None

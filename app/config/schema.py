@@ -76,6 +76,10 @@ SCHEMA = {
         "call_notice_seconds": (6.0, float, (1.0, 60.0)),
         "animations": (True, bool, None),
         "animation_speed": (1.0, float, (0.25, 3.0)),
+        "chat_message_animation": (True, bool, None),
+        "hover_lift": (True, bool, None),
+        "hover_lift_pixels": (2.0, float, (0.0, 8.0)),
+        "smooth_scrolling": (True, bool, None),
     },
     "patient": {
         "default_language": ("en", str, ["en", "fr"]),
