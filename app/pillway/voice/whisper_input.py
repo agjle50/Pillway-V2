@@ -15,7 +15,9 @@ How it works (plain words):
    the early guess is thrown away and the whole sentence is written down at the end.
 4. The text comes back as a "final" event, exactly like the other engines, so the rest of
    the app is unchanged.
-The model (about 140 MB for "base") downloads once into the app's data folder.
+The models download once into the app's data folder (about 480 MB for "small", 140 MB for "base").
+5. LIVE WORDS: while you talk, a smaller quick model (whisper_preview_model) shows the words so far;
+   the final, accurate words come from the main model (whisper_model).
 """
 
 import os
@@ -34,14 +36,12 @@ EARLY_SILENCE = 0.2                # seconds of quiet before the "early guess" t
 MAX_UTTERANCE = 20.0               # seconds; longer speech is cut and sent in pieces
 PRE_ROLL = 3                       # blocks kept from just before speech started
 
-# Words Whisper should expect. Priming like this fixes most "completely wrong" medical words.
+# Rare words Whisper should know how to spell. ONLY names and units: every ordinary word put here
+# (like "yes" or "no") makes Whisper more likely to "hear" it. BUG FIX: the old hint ended with
+# "yes, no." and a list of topics, and "yeah yeah sure sure" came out as "no I'm not sure".
 PROMPT = {
-    "en": ("A friendly check-in call with a pharmacy care assistant about diabetes and blood pressure. "
-           "Words: Metformin, Ramipril, insulin, blood sugar, mmol, A1C, blood pressure, dizzy, numbness, "
-           "tingling, sore on my foot, heel, toes, pharmacist, protein, walking, yes, no."),
-    "fr": ("Un appel de suivi avec une assistante de soins de la pharmacie, au sujet du diabète et de la "
-           "tension artérielle. Mots : Metformine, Ramipril, insuline, glycémie, mmol, pression, étourdi, "
-           "engourdissement, picotements, plaie au pied, talon, orteils, pharmacien, protéines, oui, non."),
+    "en": "Metformin, Ramipril, insulin, mmol, A1C.",
+    "fr": "Metformine, Ramipril, insuline, glycémie, mmol.",
 }
 # Whisper sometimes "hears" these in silence or noise; never send them as the patient's words.
 HALLUCINATIONS = {"", "you", "thank you", "thank you.", "thanks for watching", "thanks for watching!",
@@ -88,9 +88,22 @@ def _quiet_download_warnings():
         pass
 
 
-def load_model(model_root, events=None, lang="en"):
+def preview_model_name(lang="en"):
+    """The (smaller, quicker) model for the live words shown WHILE you talk. The final words always
+    come from the main, more accurate model. Empty setting = use the main model for both."""
+    from config import get_settings
+    size = getattr(get_settings().call, "whisper_preview_model", "") or ""
+    if not size:
+        return model_name(lang)
+    if lang != "fr" and getattr(get_settings().call, "whisper_english_model", True) and \
+            size in ("tiny", "base", "small", "medium"):
+        return size + ".en"
+    return size
+
+
+def load_model(model_root, events=None, lang="en", size=None):
     """Load Whisper ONCE and keep it (BUG FIX: it was reloaded every time the mic opened)."""
-    size = model_name(lang)
+    size = size or model_name(lang)
     _quiet_download_warnings()
     with _model_lock:
         if size in _models:
@@ -114,6 +127,8 @@ def preload(model_root, lang="en"):
     def work():
         try:
             load_model(model_root, lang=lang)
+            if preview_model_name(lang) != model_name(lang):
+                load_model(model_root, lang=lang, size=preview_model_name(lang))
             if model_name("fr") != model_name("en"):
                 load_model(model_root, lang="en" if lang == "fr" else "fr")
         except Exception as error:
@@ -144,7 +159,18 @@ def transcribe(model, raw, lang, prompt=None, beam=None):
         no_speech_threshold=0.6, temperature=0.0, without_timestamps=True)
     parts = [seg.text.strip() for seg in segments if getattr(seg, "no_speech_prob", 0) < 0.6]
     text = " ".join(part for part in parts if part).strip()
-    return "" if text.lower().strip(" .!") in {h.strip(" .!") for h in HALLUCINATIONS} else text
+    if text.lower().strip(" .!") in {h.strip(" .!") for h in HALLUCINATIONS}:
+        return ""
+    return "" if _only_hint_words(text, prompt or PROMPT.get(lang, PROMPT["en"])) else text
+
+
+def _only_hint_words(text, hint):
+    """In silence Whisper sometimes just reads its hint list back ("Metformin, Ramipril, insulin").
+    Nobody answers like that, so that is noise, not the patient."""
+    import re
+    words = re.findall(r"[\w']+", text.lower())
+    hint_words = set(re.findall(r"[\w']+", (hint or "").lower()))
+    return len(words) >= 3 and all(word in hint_words for word in words)
 
 
 class Segmenter:
@@ -225,6 +251,11 @@ def run(listener, model=None):
         model = load_model(listener.model_root, events, lang=getattr(listener, "language", "en"))
     lang = getattr(listener, "language", "en")
     prompt = prompt_for(lang, getattr(listener, "extra_words", ()))
+    try:   # the quick model for live words; if it can't load, the main one does both jobs
+        quick_model = model if preview_model_name(lang) == model_name(lang) else \
+            load_model(listener.model_root, lang=lang, size=preview_model_name(lang))
+    except Exception:
+        quick_model = model
     blocks = queue.Queue(maxsize=200)
     sentences = queue.Queue()
     from config import get_settings
@@ -236,6 +267,8 @@ def run(listener, model=None):
                           getattr(call, "max_sentence_seconds", MAX_UTTERANCE))
     # one Whisper job at a time (they share the CPU); early guesses and full sentences queue here
     whisper = ThreadPoolExecutor(max_workers=1)
+    # live previews get their own lane, so the real (final) transcription never waits behind one
+    previews = ThreadPoolExecutor(max_workers=1)
     early = {"pause": None, "job": None}
     # live preview: the words so far, re-read every few tenths of a second while the patient talks
     live = {"on": getattr(call, "live_transcript", True), "job": None, "blocks": 0,
@@ -330,15 +363,16 @@ def run(listener, model=None):
                 elif live["on"] and segmenter.speaking:
                     live["blocks"] += 1
                     busy = live["job"] is not None and not live["job"].done()
-                    if live["blocks"] >= live["every"] and not busy and not early["job"]:
+                    guessing = early["job"] is not None and not early["job"].done()
+                    if live["blocks"] >= live["every"] and not busy and not guessing:
                         live["blocks"] = 0
                         number = live["sentence"]
 
                         def preview(audio=b"".join(segmenter.buffer), number=number):
-                            text = transcribe(model, audio, lang, prompt, beam=1)
+                            text = transcribe(quick_model, audio, lang, prompt, beam=1)
                             if text and number == live["sentence"]:   # still the same sentence
                                 events.put(("partial", text))
-                        live["job"] = whisper.submit(preview)
+                        live["job"] = previews.submit(preview)
         while listener.transcribe and not muted.is_set() and not blocks.empty():  # audio still in the pipe
             raw = blocks.get_nowait()
             finished = segmenter.feed(raw, audio_level(raw))

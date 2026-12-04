@@ -190,7 +190,7 @@ class AppDataControlTests(unittest.TestCase):
                 _update_call_widgets=Mock(),
                 _tick_call=Mock(),
                 after=Mock(return_value="poll-job"),
-                _set_live_words=Mock(), _reveal_add=Mock(), _watch_for_interrupt=Mock(),
+                _set_live_words=Mock(), _reveal_add=Mock(), _caption_span=Mock(return_value=None), _watch_for_interrupt=Mock(),
             )
 
             PillwayApp._tick_call(app)
@@ -217,12 +217,12 @@ class AppDataControlTests(unittest.TestCase):
         app = SimpleNamespace(
             call_state={"spoken": set(), "speaker_enabled": False},
             call_caption_lines=Mock(return_value=[message]),
-            _reveal_add=Mock(),
+            _reveal_add=Mock(), _caption_span=Mock(return_value=None),
             lang="en",
             call_listener=None,
             _background_errors=[],
         )
-        app._speak_on_call = lambda text: PillwayApp._speak_on_call(app, text)
+        app._speak_on_call = lambda text, ids=(): PillwayApp._speak_on_call(app, text, ids)
 
         with patch("pillway.ui.patient.call_audio.speak") as speak:
             PillwayApp._speak_new_replies(app)

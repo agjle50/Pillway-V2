@@ -72,7 +72,18 @@ def plausible_correction(said, heard_as):
     said_words, heard_words = len((said or "").split()), len(heard_as.split())
     if not heard_as or heard_words > max(said_words + 2, said_words * 1.5):
         return said
+    if _answer_polarity(said) != _answer_polarity(heard_as):
+        return said   # a "correction" may fix a word, never turn a yes into a no (or the other way)
     return heard_as
+
+
+_NO_WORDS = re.compile(r"\b(no|nope|nah|not|never|none|nothing|don'?t|didn'?t|doesn'?t|haven'?t|hasn'?t|isn'?t|"
+                       r"wasn'?t|can'?t|won'?t|aren'?t|n'?t|non|pas|jamais|rien|aucun)\b", re.I)
+
+
+def _answer_polarity(text):
+    """Does this answer contain a "no"-type word? Used so speech corrections can't flip the meaning."""
+    return bool(_NO_WORDS.search((text or "").replace("’", "'")))
 
 
 def asks_about(reply, question_id):
@@ -230,13 +241,17 @@ class ConversationService:
                 # (nor is an old "tell me more about it": "hi Sarah" on a new call is not a detail of it)
                 for key in ("symptom_check", "symptom_resume", "symptom_result", "pending_flag_followup"):
                     record["conversation"].pop(key, None)
-            if record["consent"]["accepted"] and previous:
+            channel = "call" if kind.upper() == "CALL" else "chat"
+            if record["consent"]["accepted"] and previous and self._check_in_unfinished(record):
+                # BUG FIX: a new call (or chat) in the middle of the check-in used to mark it "done",
+                # so the 12 questions and the care plan were dropped and Sarah jumped to a monthly
+                # follow-up topic out of nowhere. Now she picks up at the next unanswered question.
+                self._resume_check_in(record, channel)
+            elif record["consent"]["accepted"] and previous:
                 record["conversation"]["stage"] = "done"
                 if not record["conversation"].get("pending_flag_followup"):
-                    self._add_sarah(
-                        record, self._returning_greeting(record, previous),
-                        source="code", channel="call" if kind.upper() == "CALL" else "chat",
-                    )
+                    self._add_sarah(record, self._returning_greeting(record, previous), source="code",
+                                    channel=channel)
         self.store.update(patient_id, change)
         return session["id"]
 
@@ -261,6 +276,34 @@ class ConversationService:
                 self.make_care_plan(patient_id, "call" if kind == "CALL" else "chat")
             threading.Thread(target=draft, daemon=True).start()
         return record
+
+    @staticmethod
+    def _check_in_unfinished(record):
+        """The first check-in was started but not finished, and there's no care plan yet."""
+        return (record.get("care_plan") is None
+                and record["conversation"]["stage"] in ("changes", "changes_detail", "questions", "wrap_up"))
+
+    def _resume_check_in(self, record, channel):
+        """Welcome them back and ask the next unanswered check-in question (one question only)."""
+        convo, lang = record["conversation"], record["language"]
+        hello = advice("welcome_back_resume", lang, first_name=record.get("profile", {}).get("first_name", ""))
+        if convo["stage"] in ("changes", "changes_detail"):
+            intro = load_questions_intro()
+            self._add_sarah(record, hello + "\n\n" + intro[f"changes_{lang}"],
+                            quick=intro[f"changes_quick_{lang}"], source="code", channel=channel)
+            return
+        questions = question_list(record)
+        remaining = [n for n, q in enumerate(questions) if q["id"] not in convo["answers"]]
+        if remaining:
+            payload = question_payload(record, remaining[0], lang)
+            convo["stage"], convo["question_index"], convo["last_asking"] = "questions", remaining[0], payload["id"]
+            self._add_sarah(record, hello + "\n\n" + payload["text"], quick=payload["quick"],
+                            progress=payload["progress"], source="code", channel=channel)
+            return
+        intro = load_questions_intro()
+        convo["stage"], convo["wrap_up_asked"] = "wrap_up", True
+        self._add_sarah(record, hello + "\n\n" + intro[f"wrap_up_{lang}"], quick=intro[f"wrap_up_quick_{lang}"],
+                        source="code", channel=channel)
 
     @staticmethod
     def check_in_ready_for_plan(record):

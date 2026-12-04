@@ -18,7 +18,9 @@ Anything the recognizer reports while the mic is closed is thrown away, never se
 With `debug_logs = true` every open/close and every heard sentence is printed in the terminal.
 """
 
+import collections
 import queue
+import re
 import time
 
 from config import get_settings
@@ -162,6 +164,10 @@ class CallAudioMixin:
             if pending_patient == self.patient_id:
                 pending_ends.pop((pending_patient, pending_session), None)
         self.call_state["session_id"] = self.service.start_session(self.patient_id, "CALL")
+        # a patient who hasn't started the check-in yet: Sarah opens it on the call, as she does in chat
+        start = getattr(self.service, "start_check_in", None)
+        if start:
+            start(self.patient_id, "call")
         self.record = self.store.load(self.patient_id)
         debug_log.log("call", "call started", patient=self.patient_id, session=self.call_state["session_id"],
                       mic="ok" if meter_available else f"missing: {microphone_message}",
@@ -331,20 +337,53 @@ class CallAudioMixin:
     def _reveal_add(self, message_id):
         state = self.call_state
         reveal = state.get("reveal")
-        if not reveal or reveal.get("frozen") or reveal.get("words", 0) >= 10 ** 6:
-            reveal = state["reveal"] = {"ids": [], "words": 0.0, "times": {}}
+        if (not reveal or reveal.get("frozen") or reveal.get("words", 0) >= 10 ** 6
+                or (reveal.get("words", 0) >= self._shown_word_count(reveal.get("ids", ()))
+                    and not state.get("sarah_speaking"))):
+            reveal = state["reveal"] = {"ids": [], "words": 0.0, "times": {}}   # a fresh set of captions
         reveal["ids"].append(message_id)
         if not get_settings().call.live_captions:
             reveal["words"] = 10 ** 6
 
+    def _shown_word_count(self, ids):
+        """How many words the captions show for these replies (the same count _caption_items uses)."""
+        from .chat import shown_text
+        wanted = set(ids)
+        return sum(len(shown_text(m, self.lang).split()) for m in self.call_caption_lines() if m["id"] in wanted)
+
+    def _caption_span(self, ids, text):
+        """Which caption words a piece of speech covers: words start..start+count of the current
+        captions, plus where each spoken word starts in `text` (0..1), to match the voice's progress."""
+        reveal = self.call_state.get("reveal") or {}
+        order = list(reveal.get("ids", ()))
+        if not ids or ids[0] not in order:
+            return None
+        letters = max(1, len(text))
+        starts = [match.start() / letters for match in re.finditer(r"\S+", text)]
+        return {"start": self._shown_word_count(order[:order.index(ids[0])]),
+                "count": self._shown_word_count(ids), "starts": starts,
+                "heard": collections.deque(), "fraction": None}
+
     def _advance_reveal(self):
-        """Sarah's words appear at her speaking speed while her voice is actually playing."""
+        """Sarah's words appear exactly as she says them: the voice reports how far through the text
+        it is (and WHEN that sound is heard), and the captions follow it. If a voice can't report
+        that, the words appear at her usual speaking speed while sound is playing."""
         state = self.call_state
         now = time.monotonic()
         dt, state["reveal_tick"] = now - state.get("reveal_tick", now), now
         reveal = state.get("reveal")
         if not reveal or reveal.get("frozen"):
             return
+        span = state.get("speech_span")
+        if span and span.get("token") == state.get("speak_token"):
+            heard = span["heard"]
+            while heard and heard[0][1] <= now:          # progress whose sound has reached the ear
+                span["fraction"] = max(span["fraction"] or 0.0, heard.popleft()[0])
+            if span["fraction"] is not None:
+                said = sum(1 for start in span["starts"] if start < span["fraction"] + 1e-6)
+                target = span["start"] + said * span["count"] / max(1, len(span["starts"]))
+                reveal["words"] = max(reveal["words"], target)
+                return
         speed = get_settings().call.caption_words_per_second
         reveal.setdefault("since", now)
         if state.get("sarah_audio"):
@@ -406,7 +445,7 @@ class CallAudioMixin:
                 debug_log.log("call", "Sarah replied", source=message.get("source"),
                               speaker="on" if self.call_state.get("speaker_enabled") else "off",
                               text=debug_log.snippet(message["text"]))
-                new.append(message["text"])
+                new.append((message["id"], message["text"]))
                 self._reveal_add(message["id"])
         if new and self.call_state.get("waiting_since"):
             debug_log.log("call", "reply ready", after=f"{time.monotonic() - self.call_state['waiting_since']:.1f}s")
@@ -416,11 +455,12 @@ class CallAudioMixin:
             queue.extend(new)
         # the real reply never waits behind "one moment": it simply takes over from the filler
         if queue and (not self.call_state.get("sarah_speaking") or self.call_state.get("speaking_filler")):
-            text = "\n\n".join(queue)
+            ids = [item[0] for item in queue if isinstance(item, tuple)]
+            text = "\n\n".join(item[1] if isinstance(item, tuple) else item for item in queue)
             queue.clear()
-            self._speak_on_call(text)
+            self._speak_on_call(text, ids)
 
-    def _speak_on_call(self, text):
+    def _speak_on_call(self, text, ids=()):
         """Speak Sarah's reply with the microphone CLOSED, so she never hears (and answers) herself.
 
         Each reply gets a numbered token. BUG FIX: when a second reply started, stopping the
@@ -444,6 +484,14 @@ class CallAudioMixin:
         lang = self.lang
         started = time.monotonic()
         debug_log.log("voice", "speaking", reply=token, words=len(text.split()))
+        span = self._caption_span(list(ids), text) if ids else None
+        if span:
+            span["token"] = token
+        state["speech_span"] = span
+
+        def progress(fraction, at):     # from the voice's thread: just note it, the tick applies it
+            if span is not None and state.get("speak_token") == token:
+                span["heard"].append((fraction, at))
 
         def playing(value):
             if value:
@@ -461,7 +509,10 @@ class CallAudioMixin:
             state["sarah_speaking"] = False
             reveal = state.get("reveal")
             if reveal and not reveal.get("frozen"):
-                reveal["words"] = 10 ** 6              # finished speaking: show every word
+                if span:   # finished: show every word she just said (NOT replies still waiting their turn)
+                    reveal["words"] = max(reveal["words"], span["start"] + span["count"])
+                elif not state.get("voice_queue"):
+                    reveal["words"] = 10 ** 6
             # the tick reopens the mic once the echo tail has passed (unless the patient muted)
             debug_log.log("voice", "finished", reply=token, seconds=round(time.monotonic() - started, 1),
                           mic_back_in=f"{tail}s")
@@ -489,7 +540,8 @@ class CallAudioMixin:
         if not state["voice"]:
             done()
             return
-        speak(text, lang, on_done=done, on_playing=playing, on_error=failed, voice=state["voice"])
+        speak(text, lang, on_done=done, on_playing=playing, on_error=failed, voice=state["voice"],
+              on_progress=progress)
 
     def _send_call_text(self, text):
         debug_log.log("call", "sent to Sarah", text=debug_log.snippet(text))

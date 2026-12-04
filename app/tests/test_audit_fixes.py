@@ -360,3 +360,26 @@ class HeardAsTests(unittest.TestCase):
         self.assertEqual(plausible_correction("I'm not really yammering", "I'm not really eating much"),
                          "I'm not really eating much")
         self.assertEqual(plausible_correction("yes", ""), "yes")
+
+    def test_correction_never_flips_yes_and_no(self):
+        from pillway.core.conversation_service import plausible_correction
+        self.assertEqual(plausible_correction("yeah yeah sure sure", "no I'm not sure"), "yeah yeah sure sure")
+        self.assertEqual(plausible_correction("no I haven't", "yes I have"), "no I haven't")
+        self.assertEqual(plausible_correction("I took my met for men", "I took my Metformin"),
+                         "I took my Metformin")
+
+
+class WhisperHintTests(unittest.TestCase):
+    def test_hint_has_no_everyday_words(self):
+        from pillway.voice.whisper_input import PROMPT
+        for hint in PROMPT.values():
+            words = hint.lower().replace(",", " ").replace(".", " ").split()
+            for word in ("yes", "no", "oui", "non"):
+                self.assertNotIn(word, words)
+
+    def test_hint_read_back_in_silence_is_noise(self):
+        from pillway.voice.whisper_input import _only_hint_words
+        hint = "Metformin, Ramipril, insulin, mmol, A1C."
+        self.assertTrue(_only_hint_words("Metformin, Ramipril, insulin.", hint))
+        self.assertFalse(_only_hint_words("I take Metformin", hint))
+        self.assertFalse(_only_hint_words("Metformin", hint))

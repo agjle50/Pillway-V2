@@ -210,11 +210,14 @@ call_enabled = true
 speech_to_text_engine = "auto"
 
 # ---- Understanding the patient (speech-to-text, Whisper engine) ----
-# Whisper model size (downloads once):
-#   "base"  = fast and good (~140 MB). Recommended on most laptops.
-#   "small" = more accurate, about 2x slower (~460 MB). Good on a fast computer.
+# Whisper model that writes down your FINAL words (downloads once):
+#   "small" = accurate (~480 MB). Recommended: it hears "yeah sure" as "yeah sure", not "no".
+#   "base"  = faster but makes more mistakes (~140 MB). Use it on an old or slow laptop.
 #   "medium" or "large-v3-turbo" = most accurate, too slow without a graphics card.
-whisper_model = "base"
+whisper_model = "small"
+# The quick model for the LIVE words you see appearing while you talk (they're then replaced by the
+# accurate final words). "base" = quick. "" = use whisper_model for both (slower live words).
+whisper_preview_model = "base"
 # true = English calls use Whisper's English-only model ("base.en"): more accurate English at the
 # same speed. French always uses the bilingual model. Both are kept loaded, so EN/FR switching is instant.
 whisper_english_model = true
