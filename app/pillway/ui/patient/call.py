@@ -159,6 +159,10 @@ class CallMixin:
         quiet_for = now - state.setdefault("last_voice", now)
         if state.get("mic_missing") or state.get("speech_disabled"):
             return "missing"
+        listener = getattr(self, "call_listener", None)
+        engine = getattr(listener, "active_engine", "") if listener else ""
+        if engine in ("vosk", "windows") and now - state.get("started", now) < get_settings().ui.call_notice_seconds + 2:
+            return "basic"          # Whisper isn't running: the much less accurate backup is listening
         if quiet_for > getattr(get_settings().call, "silence_notice_seconds", SILENCE_SECONDS):
             return "muted" if state.get("muted") else "silent"
         return None
@@ -187,8 +191,9 @@ class CallMixin:
         fr = self.lang == "fr"
         text = {"missing": "Micro introuvable" if fr else "No microphone found",
                 "muted": "Votre micro est coupé" if fr else "You're on mute",
-                "silent": "On ne vous entend pas" if fr else "We can't hear you"}[kind]
-        link = None if kind == "muted" else self.t("call.switch_chat")
+                "silent": "On ne vous entend pas" if fr else "We can't hear you",
+                "basic": "Reconnaissance vocale de base" if fr else "Basic speech recognition"}[kind]
+        link = None if kind in ("muted", "basic") else self.t("call.switch_chat")
         mx, y, left = self.call_state["notice_anchor"]
         tag, height = "call_popup", self.S(40)
         label = self.c.create_text(0, -500, text=text, font=self.font(13, "bold"))

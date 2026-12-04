@@ -226,6 +226,10 @@ class LocalSpeechInput:
         engine = self._engine()
         if self.transcribe and engine in ("auto", "whisper"):
             from . import whisper_input
+            if not whisper_input.available():
+                print("[speech] Whisper is NOT installed, so a much less accurate recognizer is used.\n"
+                      "         Fix: python -m pip install faster-whisper   (then restart Pillway)")
+                debug_log.log("speech", "Whisper NOT installed: using a less accurate backup")
             if whisper_input.available():
                 try:
                     self.active_engine = "whisper"

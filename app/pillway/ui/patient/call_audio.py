@@ -28,6 +28,7 @@ from config import get_settings
 from ... import debug_log
 from ...storage.paths import data_folder
 from ...voice.speech_input import LocalSpeechInput, resolve_input_device
+from ...voice.whisper_input import last_sarah_line
 from ...voice.tts import speak, stop as stop_speaking
 
 
@@ -194,6 +195,7 @@ class CallAudioMixin:
         self.call_listener.language = self.lang
         self.call_listener.extra_words = [m.get("name", "") for m in (getattr(self, "record", None) or {}).get("medications", [])]
         self.call_listener.watch_while_muted = get_settings().call.interrupt_enabled
+        self.call_listener.context = last_sarah_line(getattr(self, "record", None))
         self.call_listener.start()
         self.call_state["mic_open"] = True   # a new listener starts unmuted
         debug_log.log("call", "listener started", engine=get_settings().call.speech_to_text_engine,
@@ -453,6 +455,7 @@ class CallAudioMixin:
                 self._reveal_add(message["id"])
         if new and self.call_state.get("waiting_since"):
             debug_log.log("call", "reply ready", after=f"{time.monotonic() - self.call_state['waiting_since']:.1f}s")
+            self.call_state["turn_reply_at"] = time.monotonic()
             self.call_state["waiting_since"] = None
         queue = self.call_state.setdefault("voice_queue", [])
         if new and self.call_state.get("speaker_enabled"):
@@ -475,6 +478,9 @@ class CallAudioMixin:
         state = self.call_state
         token = state.get("speak_token", 0) + 1
         state["speak_token"] = token
+        listener = getattr(self, "call_listener", None)
+        if listener is not None:
+            listener.context = text      # Whisper hears the patient's answer as an answer to THIS
         # "speaking" = a reply is on its way or playing (mic closed, silence card waits);
         # "audio" = sound is ACTUALLY coming out (only then does her mouth move).
         state["sarah_speaking"] = True
@@ -502,6 +508,14 @@ class CallAudioMixin:
                 state["voice_failures"] = 0
             if state.get("speak_token") == token:
                 state["sarah_audio"] = value
+                sent = state.pop("turn_sent", None)
+                if value and sent and not state.get("speaking_filler"):
+                    now = time.monotonic()
+                    reply_at = state.pop("turn_reply_at", now)
+                    # where the wait went, after the patient's words were written down (Whisper's own
+                    # time is the "transcribed ... wait_after_pause" line just before)
+                    debug_log.log("call", "turn timing", words_to_voice=f"{now - sent:.1f}s",
+                                  ai_reply=f"{reply_at - sent:.1f}s", voice_start=f"{now - reply_at:.1f}s")
                 debug_log.log("voice", "sound " + ("playing" if value else "paused"), reply=token)
 
         def done():
@@ -551,6 +565,7 @@ class CallAudioMixin:
         debug_log.log("call", "sent to Sarah", text=debug_log.snippet(text))
         state = self.call_state
         state["waiting_since"] = time.monotonic()
+        state["turn_sent"] = state["waiting_since"]
         state["filler_said"] = False
         patient_id = self.patient_id
         self.service.busy.add(patient_id)
