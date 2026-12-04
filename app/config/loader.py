@@ -17,7 +17,9 @@ from types import SimpleNamespace
 from .schema import SCHEMA
 from .validation import ConfigError, cross_checks, validate
 
-ROOT = Path(__file__).resolve().parent.parent
+# The project folder (the one with Pillway.py and pillway_config.toml). The code lives in app/ inside it.
+ROOT = Path(__file__).resolve().parents[2]
+CODE_FOLDER = ROOT / "app"
 SHARED_FILE = "pillway_config.toml"
 LOCAL_FILE = "pillway_config.local.toml"
 # what a Google (Gemini) or DeepSeek API key looks like (used to spot a key pasted in the wrong file)

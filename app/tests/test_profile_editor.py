@@ -19,7 +19,7 @@ class ProfileEditorTests(unittest.TestCase):
         self.assertEqual(profile_completion({"profile": {"first_name": "Alex", "last_name": "Lee"}}), 9)
 
     def test_seeded_maria_template_is_nearly_complete(self):
-        seed_path = Path(__file__).parent.parent / "data" / "seed_patients.json"
+        seed_path = Path(__file__).resolve().parents[2] / "data" / "seed_patients.json"
         seed = json.loads(seed_path.read_text(encoding="utf-8"))["patients"]["maria"]
         self.assertGreaterEqual(profile_completion(seed), 90)
         self.assertLess(profile_completion(seed), 100)

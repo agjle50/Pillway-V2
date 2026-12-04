@@ -198,10 +198,10 @@ Everything lives in **`pillway_config.toml`** (heavily commented). Save, then re
 | **Sarah's voice changes during a call** | Fixed: one voice is chosen when the call starts and kept for the whole call. The terminal shows `Sarah's voice for this call: deepseek` once, and `spoke with deepseek` for every line. |
 | **Something is flagged too easily / not enough** | Edit `flag_policy` at the bottom of `data/buzzwords.json`: emergency topics (911), what is flagged at once, and the words that make a follow-up answer "serious". |
 | **Sarah is slow to start talking on a call** | Use `voice_engine = "deepseek"` (default). Run with the terminal open: `DeepSeek voice starts (after_request=…)` shows the voice delay and `speech transcribed (seconds=…)` the speech-recognition time. If transcription is slow, keep `whisper_model = "base"`. |
-| **Sarah answers herself on a call** (hears her own voice through the speakers) | Fixed: the mic is closed while she talks and for ~1 s after. Run with the terminal visible: lines like `mic OFF (reason=Sarah is talking)` and `heard (DROPPED)` show it working. If it still happens, use headphones or raise the tail (`ECHO_TAIL_SECONDS` in `pillway/ui/patient/call_audio.py`). |
+| **Sarah answers herself on a call** (hears her own voice through the speakers) | Fixed: the mic is closed while she talks and for ~1 s after. Run with the terminal visible: lines like `mic OFF (reason=Sarah is talking)` and `heard (DROPPED)` show it working. If it still happens, use headphones or raise the tail (`ECHO_TAIL_SECONDS` in `app/pillway/ui/patient/call_audio.py`). |
 | **Read-aloud is silent** | The app uses the computer's own voice (PowerShell speech on Windows, `say` on Mac). Check the volume and the output device. `--check-voice` shows the exact error. |
 | **App looks too big or small** | Resize the window; everything is drawn as vectors and scales. Windows: Settings → Display → Scale at 100–150%. |
-| **Fonts look wrong on Mac** | Normal: Macs don't have Segoe UI, so the app picks SF Pro / Helvetica Neue automatically (`pillway/ui/theme.py`). |
+| **Fonts look wrong on Mac** | Normal: Macs don't have Segoe UI, so the app picks SF Pro / Helvetica Neue automatically (`app/pillway/ui/theme.py`). |
 | **Something freezes on stage** | Don't panic: close the window, run `python Pillway.py --demo --role patient`. Data is saved after every message, so nothing is lost. |
 | **"tkinter is missing"** | Reinstall Python from python.org with tcl/tk ticked (Mac Homebrew: `brew install python-tk`). |
 
@@ -211,66 +211,41 @@ Everything lives in **`pillway_config.toml`** (heavily commented). Save, then re
 
 ## Folder map
 
+**The top of the project folder is everything you edit. All the code is tucked away in `app/`.**
+
 ```
-Pillway.py                       start here: checks Python, reads options, opens the window
-pillway_config.toml              THE settings file for everyone (commented)
-pillway_config.local.example.toml   copy to pillway_config.local.toml (gitignored) and paste your key
-.env.example                     another way to give the key (copy to .env, gitignored)
-requirements.txt                 pinned packages
-config/                          the ONLY code that reads settings/.env
-  schema.py                        every setting, its default and allowed values
-  validation.py                    plain-English errors for typos
-  loader.py                        merges the files, finds the API key, key safety net
-data/                            content, never code: edit these freely
-  buzzwords.json                   danger words by tier (layer 1)
-  questions.json                   Sarah's questions, in order, EN + FR
-  advice.json                      Sarah's offline replies (demo mode / fallback)
-  care_plan_template.json          Pillway's care plan PDF as data (EN + FR)
-  check_in_messages.json           weekly topics and daily messages
-  french_strings.json              every patient-facing label, EN + FR
+Pillway.py                       START HERE: python Pillway.py
+pillway_config.toml              ALL the settings, with notes (quick-start guide at the top)
+pillway_config.local.example.toml   copy to pillway_config.local.toml (never uploaded) and paste your key
+.env.example                     another way to give the key (copy to .env, never uploaded)
+ai_instructions/                 HOW SARAH TALKS AND BEHAVES: plain text, see ai_instructions/README.md
+data/                            CONTENT you can edit freely (no code)
+  questions.json                   Sarah's check-in questions, in order, EN + FR
+  advice.json                      Sarah's fixed replies (demo mode, emergencies, follow-ups)
+  buzzwords.json                   danger words, and flag_policy: what is 911 / flagged / asked first
+  care_plan_template.json          the care plan: sections, lines, Pillway's recommendations
+  follow_up_topics.json            monthly follow-up topics (Fibre, Foot care...)
+  check_in_messages.json           daily and weekly check-in messages
+  french_strings.json, french_ui.json   every label in English and French
   seed_patients.json               made-up patients (Maria + 3 optional)
-  sample_content.json              orders, banner, scripted call lines
-docs/                            challenge PDFs, design inspiration, french_review.md
-pillway/
-  app.py                         the window: state, scaling, router (no business rules)
-  cli.py, rehearse.py            command-line options and the stage-script rehearsal
-  core/                          pure logic, no UI
-    safety_rules.py                LAYER 1: buzzwords, negation, numbers
-    flagging.py                    combines layer 1 + layer 2; AI can't downgrade Tier 1
-    conversation_flow.py           the check-in steps, one question at a time, protein rule
-    conversation_service.py        the front door for each message (save → flag → reply)
-    reply_builder.py               assembles Sarah's reply; safety sentences added by code
-    patient_summary.py             intake summary, change detection, side effects
-    care_plan.py                   build / edit / undo / approve / export the care plan
-    tasks.py, check_ins.py         auto tasks (never medication), ACTIVE/WATCHING/missed
-    deidentify.py                  removes names/contacts before the AI sees anything
-    output_guard.py                checks every AI reply before the patient sees it
-    answer_parsing.py              understands yes/no, numbers, readings offline
-    medical_robot.py, medical_guidance.py   the team's original rule-based Sarah (kept)
-  ai/
-    client.py                      the ONLY code that calls the AI API
-    brain.py                       one interface for real AI and demo mode, with fallback
-    demo_mode.py                   offline replies with the same JSON shape as the AI
-    parsers.py                     checks the AI's JSON; unknown fields are dropped
-    (Sarah's instructions now live in ai_instructions/ at the top of the project)
-  storage/                       saving data
-    patient_store.py               ONE file per patient = one source of truth
-    json_store.py, file_lock.py    safe saving shared by two windows
-    audit_log.py, edit_history.py  responsible-AI proof: every decision and edit
-    app_state.py, paths.py         remembered UI choices, where data lives
-    chat_history.py, profile_store.py, profiles.py   accounts (Manage profiles)
-  ui/                            drawing only
-    theme.py, navigation.py, i18n.py, live_sync.py, login.py, canvas_helpers.py
-    components/                    icons, buttons, dropdown, scroll areas
-    shell/                         sidebar and header
-    patient/                       check_up, chat, chat_actions, consent, call, call_audio,
-                                   care_plan, tasks, medications, prescription, orders, settings, manage_profiles
-    pharmacist/                    dashboard, patient_detail, flags, highlights, log,
-                                   care_plan_editor, medication_review, check_ins, bot_settings,
-                                   workspace_router + consult_pages (Pillway's form, static)
-  voice/                         speech_input.py (offline Vosk), tts.py (read-aloud)
-tests/                           safety tests first; run them before every demo
-tools/generate_french_review.py  rebuilds docs/french_review.md
+  info_pages.json, sample_content.json  info pages, orders, banner, scripted call lines
+README.md                        this guide
+requirements.txt                 the packages to install (python -m pip install -r requirements.txt)
+app/                             THE CODE: you don't need to open this to use or customise the app
+  pillway/                         the program
+    app.py, cli.py, rehearse.py      the window, command-line options, the stage-script rehearsal
+    core/                            the logic (no screens): safety rules, flag_policy.py (when to flag),
+                                     conversation, care plan, tasks, intake questionnaire, privacy
+    ai/                              client.py (the ONLY code that calls the AI), deepseek.py (DeepSeek and any
+                                     OpenAI-style service), brain.py, demo_mode.py, parsers.py
+    voice/                           microphone (Whisper/Vosk/Windows), voices (DeepSeek, Microsoft, computer)
+    storage/                         saving patients, audit log, edit history
+    ui/                              every screen: patient/, pharmacist/, shell/, components/
+    assets/                          logo and fonts
+  config/                          reads pillway_config.toml (schema.py lists every setting and its limits)
+  tests/                           run before every demo: python -m unittest discover -s app/tests -t app
+  tools/generate_french_review.py  rebuilds app/docs/french_review.md
+  docs/                            challenge PDFs, Pillway's sample care plan, design inspiration
 ```
 
 ## How it fits together
@@ -309,9 +284,9 @@ tools/generate_french_review.py  rebuilds docs/french_review.md
 (optional: a small handler in `core/conversation_flow.py` `ANSWER_HANDLERS` and advice in `data/advice.json`). 4. Restart.
 
 **Add a new screen or tab**
-1. Create `pillway/ui/patient/my_screen.py` with a `class MyScreenMixin:` and a `draw_my_screen(self, x1, x2, y)` method.
-2. Add the mixin to the class list in `pillway/app.py`. 3. Add the tab to `TABS` in `pillway/ui/navigation.py` (and labels in
-`data/french_strings.json`). 4. Route it in `pillway/ui/patient/dashboard.py`.
+1. Create `app/pillway/ui/patient/my_screen.py` with a `class MyScreenMixin:` and a `draw_my_screen(self, x1, x2, y)` method.
+2. Add the mixin to the class list in `app/pillway/app.py`. 3. Add the tab to `TABS` in `app/pillway/ui/navigation.py` (and labels in
+`data/french_strings.json`). 4. Route it in `app/pillway/ui/patient/dashboard.py`.
 
 **Add a care plan section**
 1. Open `data/care_plan_template.json`. 2. Add a section `{ "id", "en", "fr", "ai_lifestyle", "lines": [...] }` in the right order.
@@ -320,24 +295,24 @@ tools/generate_french_review.py  rebuilds docs/french_review.md
 **Change Sarah's instructions**: edit the plain-text files in `ai_instructions/` (see `ai_instructions/README.md`: rules, conversation, safety check, care plan, memory…). No code needed.
 The hard safety rules are ALSO enforced in code, so a prompt edit can't remove them.
 
-**Change a colour**: brand colours are in `[branding]` of `pillway_config.toml`; others in `pillway/ui/theme.py`.
+**Change a colour**: brand colours are in `[branding]` of `pillway_config.toml`; others in `app/pillway/ui/theme.py`.
 
 **Add a made-up patient**: add an entry to `data/seed_patients.json`, then add its id to `visible_patients` in the config.
 
-**Add a test**: create `tests/test_something.py` with `unittest.TestCase` classes; start the file with
+**Add a test**: create `app/tests/test_something.py` with `unittest.TestCase` classes; start the file with
 `from tests.helpers import use_temp_settings; use_temp_settings()` so it never touches real data.
 
 ## Rules of the codebase
 
-- **UI files draw; core files decide.** `pillway/core` never imports `pillway/ui`.
-- **Only `ai/client.py` talks to the AI.** Only `config/` reads the settings files and `.env`.
+- **UI files draw; core files decide.** `app/pillway/core` never imports `app/pillway/ui`.
+- **Only `app/pillway/ai/client.py` talks to the AI.** Only `app/config/` reads the settings files and `.env`.
 - **No magic numbers or content in code**: thresholds go in the config, words/questions/messages in `data/`.
 - Small files, one job each, a comment at the top saying what the file is for and who calls it.
 - Names: `draw_…` draws, `…_section` is a pharmacist page, `…Mixin` is a piece of the window class.
 
 ## Tests
 
-Run all tests: `python -m unittest discover -s tests` (Mac: `python3`). They check:
+Run all tests from the project folder: `python -m unittest discover -s app/tests -t app` (Mac: `python3`). They check:
 safety tiers and thresholds (`test_safety`), privacy, the output guard and prompt injection
 (`test_privacy_and_guardrails`), the patient flow, the stage script, French, restart-without-data-loss and
 two-window sync (`test_patient_flow`), the live-AI path with a fake API (`test_ai_live_path`), the config,
@@ -388,6 +363,6 @@ and the team's original tests (robot, chat history, profiles, speech, app data c
   have an icon and words (never colour alone), iPhone-style call screen, "Talk to a pharmacist" always visible.
 - **Busy pharmacists**: dashboard answers who/what/next; badges count only open flags; repeat flags on the same
   topic are grouped; every action is ≤ 2 clicks; every edit is logged and can be undone.
-- **From the mockups (docs/design_inspiration)**: we kept Pillway's consultation form layout, red "pillway" header style,
+- **From the mockups (app/docs/design_inspiration)**: we kept Pillway's consultation form layout, red "pillway" header style,
   tables and toggles. We changed the patient screen's sidebar to **black** (as the team asked) and put the AI
   sections (flags, possible issues, log, care plan) first, because that's what the pharmacist needs first.
