@@ -101,10 +101,36 @@ def format_profile_address(values):
     return ", ".join(part for part in (street, location) if part)
 
 
-def profile_completion(record):
+def _profile_part(record):
     values = profile_form_values(record.get("profile", {}))
-    completed = sum(bool(values.get(field, "").strip()) for field in COMPLETION_FIELDS)
-    return round(completed * 100 / len(COMPLETION_FIELDS))
+    return sum(bool(values.get(field, "").strip()) for field in COMPLETION_FIELDS) / len(COMPLETION_FIELDS)
+
+
+def _questionnaire_done(record):
+    return bool((record.get("intake") or {}).get("completed"))
+
+
+def _check_in_done(record):
+    return bool(record.get("care_plan")) or (record.get("conversation") or {}).get("stage") == "done"
+
+
+def profile_completion(record):
+    """How far along the patient really is (BUG FIX: it only counted the address/insurance fields, so
+    a brand-new patient who had done nothing showed 91%).
+    Profile details 50%, health questionnaire 25%, first check-in with Sarah 25%."""
+    percent = 50 * _profile_part(record) + 25 * _questionnaire_done(record) + 25 * _check_in_done(record)
+    return round(percent)
+
+
+def profile_next_step(record):
+    """What to do next to reach 100% (shown under the progress bar), or "" when it's all done."""
+    if not _questionnaire_done(record):
+        return "Next: your health questionnaire"
+    if not _check_in_done(record):
+        return "Next: your first check-in with Sarah"
+    if _profile_part(record) < 1:
+        return "Next: finish your profile details"
+    return ""
 
 
 class ManageProfilesMixin:

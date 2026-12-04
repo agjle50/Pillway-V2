@@ -338,3 +338,14 @@ class SpeechSettingsTests(unittest.TestCase):
         self.assertIn("very casual and human", call)
         self.assertIn("at most 3 short sentences", call)
         self.assertIn("Quebec French", conversation_system_prompt("fr", "chat"))
+
+
+class AskingLabelTests(unittest.TestCase):
+    """A check-in label that doesn't match Sarah's real question is ignored (no wrong buttons)."""
+
+    def test_wrong_label_is_caught_and_right_ones_pass(self):
+        from pillway.core.conversation_service import asks_about
+        self.assertFalse(asks_about("Nice. Do you ever add anything with resistance, like light weights?", "alcohol"))
+        self.assertTrue(asks_about("Do you ever add anything with resistance, like light weights?", "activity"))
+        self.assertTrue(asks_about("And how many drinks would you say you have in a week?", "alcohol"))
+        self.assertTrue(asks_about("Et côté alcool, combien de verres par semaine?", "alcohol"))

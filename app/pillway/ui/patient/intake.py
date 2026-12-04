@@ -6,8 +6,8 @@ patient tries to start a chat or call before doing it.
 Logic (checking, saving, the health profile) lives in core/intake.py; this file only draws.
 
 Layout: ONE question per screen (conditions, weight and height, blood pressure, tobacco) with
-"Question N of 4" and a progress bar, "Back" / "Next" (last one: "Save and continue"), and
-"Do this later". The privacy note is shown before the first question.
+"Question N of 4" and a progress bar, and "Back" / "Next" (last one: "Save and continue"). There is
+no "Do this later": Sarah needs these answers. The privacy note is shown before the first question.
 """
 
 import tkinter as tk
@@ -155,7 +155,7 @@ class IntakeMixin:
 
         bottom = self._intake_card((x1, x2), y, title, getattr(self, method))
 
-        # buttons: "Do this later" on the left; "Back" and "Next" / "Save and continue" on the right
+        # buttons: "Back" and "Next" / "Save and continue" on the right (no "Do this later": Sarah needs it)
         by, bh = bottom + self.S(24), self.S(52)
         if errors:
             by = self._wrapped(x1, x2, by, "Please check the answer marked in red.", 14, RED_TEXT, "bold") + self.S(12)
@@ -171,8 +171,6 @@ class IntakeMixin:
                        width=self.S(1.4), tags="intake_back")
             self.text(back_x2 - self.S(60), by + bh / 2, "Back", 16, INK, "bold", anchor="center", tag="intake_back")
             self.clickable("intake_back", self.intake_back)
-        self.text(x1, by + bh / 2, "Do this later", 15, TEXT_MUTED, "bold", anchor="w", tag="intake_later")
-        self.clickable("intake_later", self.intake_do_later)
 
     def intake_next(self):
         """Check only this question's answer, then show the next question."""
@@ -372,13 +370,6 @@ class IntakeMixin:
         return y + h + self.S(8)
 
     # ---- actions -----------------------------------------------------------------------------
-
-    def intake_do_later(self):
-        self.intake_open = False
-        self.intake_later = True
-        self.intake_errors = {}
-        debug_log.log("intake", "questionnaire put off for later", patient=self.patient_id)
-        self.render()
 
     def submit_intake(self):
         form = dict(self._intake_state())
