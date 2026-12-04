@@ -1,9 +1,9 @@
 """Speech-to-text accuracy guards: Sarah's question as context, the double-check of Whisper's stock
 phrases ("yes yes" came out as "Thank you very much."), and short answers not thrown away."""
 
-import sys
 import types
 import unittest
+import unittest.mock
 
 try:
     import numpy  # noqa: F401
@@ -107,3 +107,59 @@ class SpeechDetectorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BestDeviceTests(unittest.TestCase):
+    def test_a_graphics_card_that_fails_falls_back_to_the_cpu(self):
+        made = []
+
+        class FakeModel:
+            def __init__(self, size, device, compute_type, cpu_threads, download_root):
+                made.append((device, compute_type))
+                self.device = device
+
+            def transcribe(self, audio, **_kw):
+                if self.device == "cuda":
+                    raise RuntimeError("Library cublas64_12.dll is not found")
+                return iter([]), None
+
+        call = types.SimpleNamespace(whisper_device="auto", whisper_compute_type="int8")
+        with unittest.mock.patch.object(wi, "_cuda_available", return_value=True):
+            model = wi._load_on_best_device(FakeModel, "small.en", call, 4, "/tmp")
+        self.assertEqual(model.device, "cpu")
+        self.assertEqual(made, [("cuda", "int8_float16"), ("cpu", "int8")])
+
+
+class ShortWindowTests(unittest.TestCase):
+    """Speed: Whisper looks at a short sheet of audio, and falls back to the full 30 s when it stutters."""
+
+    def test_repeats_caught(self):
+        from pillway.voice import whisper_input as wi
+        self.assertTrue(wi._repeats("Not yet. Not yet."))
+        self.assertTrue(wi._repeats("I think so. I think so. I think so."))
+        self.assertTrue(wi._repeats("so so so"))
+        self.assertFalse(wi._repeats("No, no I'm fine."))
+        self.assertFalse(wi._repeats("My feet are numb and my sugar was seven."))
+
+    def test_window_length(self):
+        from types import SimpleNamespace
+        from pillway.voice import whisper_input as wi
+        call = SimpleNamespace(whisper_window_seconds=10.0)
+        with unittest.mock.patch.object(wi, "_hook_window", return_value=True):
+            self.assertEqual(wi._window_frames(2.0, call), 1000)      # short answer -> 10 s sheet
+            self.assertEqual(wi._window_frames(14.0, call), 1500)     # long answer -> clip + 1 s
+            self.assertIsNone(wi._window_frames(29.5, call))          # nearly 30 s -> full sheet
+            self.assertIsNone(wi._window_frames(2.0, SimpleNamespace(whisper_window_seconds=0)))
+
+    def test_stutter_falls_back_to_full_window(self):
+        from pillway.voice import whisper_input as wi
+        seen = []
+
+        def once(model, audio, lang, prompt, beam, temperature, call):
+            seen.append(getattr(wi._window, "frames", None))
+            return ("Not yet. Not yet." if seen[-1] else "Not really."), -0.2
+        with unittest.mock.patch.object(wi, "_decode_once", side_effect=once), \
+                unittest.mock.patch.object(wi, "_hook_window", return_value=True):
+            text, _ = wi._decode(None, [0.0] * 16000, "en", "", 1, 0.0)
+        self.assertEqual(text, "Not really.")
+        self.assertEqual(seen, [1000, None])

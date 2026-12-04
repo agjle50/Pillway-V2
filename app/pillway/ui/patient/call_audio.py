@@ -123,6 +123,24 @@ def echo_tail(app):
     return base * 2 if engine == "windows" else base
 
 
+def patient_mid_turn(app):
+    """Is the patient still talking, or are their words still being written down? Then their turn
+    isn't over: nothing is sent to Sarah yet, and she doesn't start talking over them."""
+    listener = getattr(app, "call_listener", None)
+    activity = getattr(listener, "activity", None) if listener is not None else None
+    if not isinstance(activity, dict) or app.call_state.get("muted"):
+        return False
+    return bool(activity.get("speaking")) or activity.get("pending", 0) > 0
+
+
+def turn_max_wait():
+    """[call] turn_max_wait_seconds: the longest Sarah waits for the patient's turn to finish."""
+    try:
+        return float(get_settings().call.turn_max_wait_seconds)
+    except (AttributeError, TypeError, ValueError):
+        return 8.0
+
+
 def apply_mic_gate(app):
     """Open or close the call microphone to match mic_should_listen(); logs every change."""
     state = app.call_state
@@ -241,8 +259,13 @@ class CallAudioMixin:
                 debug_log.log("speech", "status", text=debug_log.snippet(value))
             elif event == "state":
                 debug_log.log("speech", f"recognizer {value}")
+            elif event == "speech" and not state["muted"]:
+                if value:   # their voice was just detected: show it at once, before any words are ready
+                    state["last_voice"] = time.monotonic()
+                    if not state.get("partial") or state.get("partial") == "…":
+                        self._set_live_words(" ".join(state["heard"] + ["…"]))
             elif event == "partial" and value and not state["muted"]:
-                self._set_live_words(value)
+                self._set_live_words(" ".join(state["heard"] + [value]))
             elif event == "final" and value and not state["muted"]:
                 debug_log.log("call", "heard (used)", text=debug_log.snippet(value))
                 state["heard"].append(value)
@@ -260,8 +283,12 @@ class CallAudioMixin:
                 )
                 redraw = True
         if state["heard"]:
-            self._send_call_text(" ".join(state["heard"]))
-            state["heard"] = []
+            now = time.monotonic()
+            since = state.setdefault("heard_since", now)
+            if not patient_mid_turn(self) or now - since > turn_max_wait():
+                self._send_call_text(" ".join(state["heard"]))
+                state["heard"] = []
+                state.pop("heard_since", None)
         if state.pop("reply_ready", False) and getattr(self, "store", None) is not None:
             # BUG FIX: the call used to notice a new reply only at the next screen redraw (up to 0.7 s)
             self.record = self.store.load(self.patient_id)
@@ -312,6 +339,7 @@ class CallAudioMixin:
     def interrupt_sarah(self):
         state = self.call_state
         debug_log.log("call", "patient interrupted Sarah: stopping her now")
+        started = state.get("talking_over_since")
         state["speak_token"] = state.get("speak_token", 0) + 1     # her callbacks no longer count
         stop_speaking()
         state.update(sarah_speaking=False, sarah_audio=False, speaking_filler=False, deaf_until=0.0,
@@ -324,6 +352,8 @@ class CallAudioMixin:
         listener = getattr(self, "call_listener", None)
         if listener is not None:
             listener.take_preroll = True            # keep the words they said while cutting in
+            # ...from just before their voice rose above hers (not her own words before that)
+            listener.keep_after = (started - 0.3) if started else None
         apply_mic_gate(self)
 
     # ---- live words -----------------------------------------------------------------------------
@@ -429,7 +459,7 @@ class CallAudioMixin:
                 or state.get("sarah_speaking") or time.monotonic() - since < getattr(
                     get_settings().call, "filler_after_seconds", FILLER_AFTER_SECONDS)):
             return
-        if self.patient_id not in self.service.busy:
+        if self.patient_id not in self.service.busy or patient_mid_turn(self):
             return
         state["filler_said"] = True
         lines = fillers(self.lang)
@@ -460,6 +490,13 @@ class CallAudioMixin:
         queue = self.call_state.setdefault("voice_queue", [])
         if new and self.call_state.get("speaker_enabled"):
             queue.extend(new)
+        # the patient is still talking (or their words are still being written down): wait for them,
+        # so nothing they say is lost or answered out of order (never longer than turn_max_wait_seconds)
+        if queue and patient_mid_turn(self):
+            held = self.call_state.setdefault("reply_held_since", time.monotonic())
+            if time.monotonic() - held < turn_max_wait():
+                return
+        self.call_state.pop("reply_held_since", None)
         # the real reply never waits behind "one moment": it simply takes over from the filler
         if queue and (not self.call_state.get("sarah_speaking") or self.call_state.get("speaking_filler")):
             ids = [item[0] for item in queue if isinstance(item, tuple)]
@@ -524,6 +561,12 @@ class CallAudioMixin:
                 return
             state["sarah_audio"] = False
             state["deaf_until"] = time.monotonic() + tail
+            listener = getattr(self, "call_listener", None)
+            if listener is not None and not state.get("muted"):
+                # an answer that starts inside the echo pause keeps its first words (from the moment
+                # her echo has died away)
+                listener.keep_after = time.monotonic() + float(getattr(get_settings().call,
+                                                                       "echo_settle_seconds", 0.25))
             state["sarah_speaking"] = False
             reveal = state.get("reveal")
             if reveal and not reveal.get("frozen"):
@@ -579,6 +622,9 @@ class CallAudioMixin:
         self.call_state["muted"] = not self.call_state.get("muted")
         self.call_state["level"] = 0.0
         debug_log.log("call", "patient pressed " + ("Mute" if self.call_state["muted"] else "Unmute"))
+        listener = getattr(self, "call_listener", None)
+        if self.call_state["muted"] and listener is not None:
+            listener.keep_after, listener.take_preroll = None, False
         apply_mic_gate(self)
         if self.call_state["muted"] and getattr(self, "call_events", None):
             queued = []

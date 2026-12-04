@@ -300,10 +300,10 @@ whisper_beam_size = 3
 # Extra words Whisper should expect, so it spells them right (the patient's own medicines and the
 # usual diabetes / blood pressure words are added automatically). Example: ["Jardiance", "Ozempic"]
 whisper_extra_words = ["Jardiance", "Ozempic", "glucometer", "Januvia", "Amlodipine", "Losartan"]
-# Where Whisper runs: "cpu" (every computer), "cuda" (an NVIDIA graphics card: much faster, lets you
-# use "medium" or "large-v3-turbo"), "auto" (graphics card if there is one).
-whisper_device = "cpu"
-# Number precision: "int8" = fast on a CPU (recommended); "float16" = for a graphics card.
+# Where Whisper runs: "auto" (an NVIDIA graphics card if there is one and it works, 5-10x faster;
+# otherwise the CPU), "cpu" (every computer), "cuda" (graphics card only).
+whisper_device = "auto"
+# Number precision: "int8" = fast on a CPU (recommended; on a graphics card it becomes int8_float16).
 whisper_compute_type = "int8"
 # CPU cores Whisper may use. 0 = automatic (up to 8).
 whisper_cpu_threads = 0
@@ -311,6 +311,11 @@ whisper_cpu_threads = 0
 whisper_temperature = 0.0
 # true = Whisper also cuts out silences itself (slightly slower; the app already does this).
 whisper_vad_filter = false
+# SPEED: how much audio Whisper "looks at" in one go (seconds). It normally pads everything to 30 s,
+# which is most of the wait. 10 = about 3x faster, same accuracy in our tests. Longer sentences get
+# a longer window automatically, and if Whisper repeats itself it listens again with the full 30 s.
+# 0 = always the full 30 s (the old, slower way).
+whisper_window_seconds = 10.0
 # How hard the quick model double-checks the LIVE words (1 = fastest, which is right for a preview).
 whisper_preview_beam_size = 1
 # Audio kept from just BEFORE you started talking (seconds), so your first word isn't clipped.
@@ -322,9 +327,11 @@ vosk_model = "vosk-model-small-en-us-0.15"
 never_flip_yes_no = true
 # true = a patient who hasn't started the check-in yet gets it started on a call (like in chat).
 call_starts_check_in = true
-# How many seconds of quiet mean "the patient has finished talking". Lower = Sarah answers sooner;
-# raise it (0.7 to 0.9) if Sarah cuts people off while they pause to think.
-end_of_speech_seconds = 0.5
+# How many seconds of quiet mean "the patient has finished talking" (the end of their TURN).
+# Everything said before that is ONE message to Sarah, so a pause mid-thought ("Okay... I've been
+# feeling well") doesn't cut it in two. It costs no time: Whisper is still writing the words down.
+# Lower (0.6) = Sarah may answer sooner on a fast computer; raise (1.0+) for slow, thoughtful talkers.
+end_of_speech_seconds = 0.8
 # Whisper starts writing down what was said after this much quiet (before the pause even counts as
 # the end), so the text is ready the moment the patient stops. If they keep talking, it's thrown away.
 early_guess_seconds = 0.2
@@ -358,7 +365,13 @@ interrupt_sensitivity = 1.0
 # You must talk for at least this long (seconds) to cut her off, so a cough or "mm-hm" doesn't.
 interrupt_after_seconds = 0.35
 # When you cut Sarah off, this much of what you said while she was talking (seconds) is kept.
-interrupt_keep_seconds = 0.8
+interrupt_keep_seconds = 1.5
+# When you answer right after Sarah stops, your words are kept from this long (seconds) after her
+# voice ended (her echo dies away first). 0 = keep everything.
+echo_settle_seconds = 0.25
+# Sarah waits for you to finish (and for your words to be written down) before she answers, but
+# never longer than this (seconds), in case something got stuck.
+turn_max_wait_seconds = 8.0
 
 # ---- Live words on screen ----
 # true = Sarah's words appear one by one as she says them (with a small fade-in).

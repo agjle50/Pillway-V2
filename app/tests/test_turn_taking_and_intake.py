@@ -668,3 +668,53 @@ class CaptionSyncTests(unittest.TestCase):
             self.assertEqual(int(reveal["words"]), 2)
             done()
             self.assertEqual(int(reveal["words"]), 3)  # all of m1, none of m2 (not said yet)
+
+
+class OneTurnOneMessageTests(unittest.TestCase):
+    """BUG FIX: "Okay... I've been feeling well" sent "Okay." on its own; the rest arrived while Sarah
+    answered and was used as the patient's NEXT answer (every turn one step behind)."""
+
+    def test_a_turn_is_sent_only_when_the_patient_stopped_and_every_word_is_written_down(self):
+        app = call_app()
+        app.call_listener.activity = {"speaking": True, "pending": 0}
+        app.call_events.put(("final", "Okay."))
+        PillwayApp._tick_call(app)
+        app._send_call_text.assert_not_called()             # still talking
+        app.call_listener.activity.update(speaking=False, pending=1)
+        app.call_events.put(("final", "I've been feeling well."))
+        PillwayApp._tick_call(app)
+        app._send_call_text.assert_not_called()             # their last words are still being written down
+        app.call_listener.activity["pending"] = 0
+        PillwayApp._tick_call(app)
+        app._send_call_text.assert_called_once_with("Okay. I've been feeling well.")
+
+    def test_a_stuck_turn_is_still_sent_after_the_longest_wait(self):
+        app = call_app(heard=["My fibre is down."], heard_since=time.monotonic() - 60)
+        app.call_listener.activity = {"speaking": False, "pending": 3}
+        PillwayApp._tick_call(app)
+        app._send_call_text.assert_called_once_with("My fibre is down.")
+
+    def test_sarah_waits_until_the_patient_has_finished(self):
+        app = call_app(voice_queue=[("r1", "Thanks, Maria.")])
+        app.call_caption_lines = lambda: []
+        app._speak_on_call = Mock()
+        app.call_listener.activity = {"speaking": True, "pending": 0}
+        PillwayApp._speak_new_replies(app)
+        app._speak_on_call.assert_not_called()
+        app.call_listener.activity["speaking"] = False
+        PillwayApp._speak_new_replies(app)
+        app._speak_on_call.assert_called_once()
+
+    def test_their_voice_shows_on_screen_the_moment_it_is_detected(self):
+        app = call_app()
+        app.call_events.put(("speech", True))
+        PillwayApp._tick_call(app)
+        app._set_live_words.assert_called_with("…")
+
+    def test_muting_never_replays_what_was_said_while_muted(self):
+        app = call_app()
+        app.call_listener.keep_after, app.call_listener.take_preroll = 12.0, True
+        app.render = Mock()
+        PillwayApp.toggle_call_mute(app)
+        self.assertIsNone(app.call_listener.keep_after)
+        self.assertFalse(app.call_listener.take_preroll)
