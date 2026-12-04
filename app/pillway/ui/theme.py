@@ -60,7 +60,7 @@ BLACK_SIDEBAR_SELECTED = "#ffffff"
 BLACK_SIDEBAR_TEXT = "#2c2d46"
 FOCUS = "#2563eb"
 HEADER_BG = "#f7f8fa"       # top bar, same tone as the page sheet
-RADIUS = 14                # corner radius for cards and inputs (base pixels); buttons are pills
+RADIUS = int(getattr(get_settings().ui, "corner_radius", 14))                # corner radius for cards and inputs (base pixels); buttons are pills
 
 # Fonts: the first one installed on this computer wins (Windows, Mac, then Linux).
 # "Pillway Sans" is the bundled font (Montserrat, renamed; see pillway/assets/fonts). It is
@@ -72,7 +72,7 @@ FONT = FONT_CHOICES[0]
 # The design canvas size. Everything is drawn at this size and scaled to the window.
 BASE_W, BASE_H = 1500, 900
 # Smallest text size in base pixels (nothing smaller is drawn: readability).
-MIN_TEXT = 12
+MIN_TEXT = int(getattr(get_settings().ui, "min_text_size", 12))   # [ui] min_text_size
 # Smallest tap target in base pixels (accessibility: at least 44 px).
 MIN_TAP = 44
 

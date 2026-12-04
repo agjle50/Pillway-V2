@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from ..storage import audit_log
 from .deidentify import redact_text
 from ..storage.patient_store import new_id, now_iso
+from .content import load as _load_content
 
 AI_OK, AI_UNAVAILABLE, AI_DISABLED = "ok", "unavailable", "disabled"
 
@@ -67,12 +68,9 @@ def _primary_topic(layer1, layer2):
     return (layer2 or {}).get("topic") or "concern noted by AI"
 
 
-_TOPIC_FILLER = {"problem", "problems", "issue", "concern", "possible", "noted", "by", "ai", "a", "an", "the",
-                 "of", "on", "in", "and", "or", "with", "symptom", "symptoms", "new", "worsening", "getting",
-                 "worse", "pain", "sign", "signs", "possibly", "very", "really", "high", "low", "blood",
-                 "severe", "mild", "bad", "sore", "sores", "wound", "swelling", "swollen", "reading", "readings",
-                 "change", "changes", "colour", "color", "infection", "possible", "risk", "diabetic", "diabetes"}
-_TOPIC_SAME = {"feet": "foot", "toes": "toe", "heels": "heel", "eyes": "eye", "legs": "leg", "sugars": "sugar"}
+_WORDS = _load_content("word_lists")["flagging"]   # data/word_lists.json
+_TOPIC_FILLER = set(_WORDS['topic_filler'])
+_TOPIC_SAME = dict(_WORDS['topic_same'])
 
 
 def _topic_words(topic):

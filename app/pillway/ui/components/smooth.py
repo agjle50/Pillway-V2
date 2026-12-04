@@ -14,7 +14,15 @@ try:
 except ImportError:  # pragma: no cover - depends on the computer
     Image = None
 
-SUPERSAMPLE = 4
+def _supersample():
+    try:
+        from config import get_settings
+        return max(1, int(get_settings().ui.shape_smoothness))   # [ui] shape_smoothness
+    except Exception:
+        return 4
+
+
+SUPERSAMPLE = _supersample()
 _cache = {}
 _specs = {}  # (canvas id, item id) -> drawing spec, so shapes can be recoloured
 

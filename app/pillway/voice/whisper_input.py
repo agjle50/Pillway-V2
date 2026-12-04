@@ -31,7 +31,7 @@ from .speech_input import MIC_BLOCKED_HINT, audio_level
 
 RATE = 16000
 BLOCK = 1600                       # 0.1 s
-END_SILENCE = 0.5                  # seconds of quiet that end a sentence (settings: end_of_speech_seconds)
+END_SILENCE = 0.8                  # seconds of quiet that end a turn (settings: end_of_speech_seconds)
 EARLY_SILENCE = 0.2                # seconds of quiet before the "early guess" transcription starts
 MAX_UTTERANCE = 20.0               # seconds; longer speech is cut and sent in pieces
 PRE_ROLL = 3                       # blocks kept from just before speech started
@@ -64,6 +64,53 @@ def available():
 
 _models = {}   # model name -> loaded model (English ".en" and French multilingual can both be kept)
 _model_lock = threading.Lock()
+
+# SPEED: Whisper always "listens" to a 30-second sheet of audio, even for a 1-second "yes" (the rest is
+# padding). Most of its time goes on that sheet. A shorter sheet (whisper_window_seconds) is ~3x faster
+# with the same accuracy in our tests. Per-thread, so the live preview and the main model never clash.
+_window = threading.local()
+_window_hooked = []
+
+
+def _hook_window():
+    """Teach faster-whisper to pad to our sheet length instead of always 30 s. If a future version
+    of faster-whisper changes inside, this quietly does nothing and Whisper works as before."""
+    if _window_hooked:
+        return True
+    try:
+        import faster_whisper.transcribe as ft
+        original = ft.pad_or_trim
+
+        def pad_or_trim(array, length=3000, *, axis=-1):
+            frames = getattr(_window, "frames", None)
+            return original(array, frames if (frames and length == 3000) else length, axis=axis)
+        ft.pad_or_trim = pad_or_trim
+        _window_hooked.append(True)
+        return True
+    except Exception:
+        return False
+
+
+def _window_frames(seconds_of_audio, call):
+    """Sheet length in Whisper frames (100 per second): at least whisper_window_seconds, always at
+    least the clip plus 1 s of quiet, never more than the full 30 s. None = the full 30 s."""
+    window = float(getattr(call, "whisper_window_seconds", 10.0))
+    if window <= 0 or window >= 30 or not _hook_window():
+        return None
+    need = max(window, seconds_of_audio + 1.0)
+    return None if need >= 30 else int(need * 100)
+
+
+def _repeats(text):
+    """True when Whisper got stuck saying the same thing over ("not yet not yet", "so so so"):
+    a short sheet sometimes does that, so we listen again with the full sheet."""
+    import re
+    words = re.sub(r"[^a-z0-9' ]", " ", (text or "").lower()).split()
+    for n in range(2, 6):
+        for i in range(len(words) - 2 * n + 1):
+            if words[i:i + n] == words[i + n:i + 2 * n]:
+                return True
+    return any(words[i] == words[i + 1] == words[i + 2] for i in range(len(words) - 2))
 
 
 def model_name(lang="en"):
@@ -127,10 +174,54 @@ def load_model(model_root, events=None, lang="en", size=None):
             # the live-words model shares the CPU with the real one: keep it small so the final
             # words (what Sarah answers to) are never slowed down by it
             threads = max(1, min(threads, int(getattr(call, "whisper_preview_cpu_threads", 2) or 2)))
-        _models[size] = WhisperModel(size, device=getattr(call, "whisper_device", "cpu"),
-                                     compute_type=getattr(call, "whisper_compute_type", "int8"),
-                                     cpu_threads=threads, download_root=str(folder))
+        _models[size] = _load_on_best_device(WhisperModel, size, call, threads, folder)
         return _models[size]
+
+
+def _cuda_available():
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
+
+
+def _warm_up(model):
+    """One silent run right after loading: the first real answer is then as fast as the rest
+    (the very first run is much slower). Returns how long one answer takes on this computer."""
+    import numpy as np
+    began = time.monotonic()
+    segments, _info = model.transcribe(np.zeros(RATE, dtype=np.float32), language="en", beam_size=1,
+                                       without_timestamps=True, condition_on_previous_text=False)
+    list(segments)
+    return time.monotonic() - began
+
+
+def _load_on_best_device(WhisperModel, size, call, threads, folder):
+    """The graphics card when there is one that works ([call] whisper_device = "auto"), else the CPU.
+    A card without its drivers only fails at the first transcription, so the warm-up run is part of
+    the test: if it fails, the CPU is used instead, never a broken call."""
+    from .. import debug_log
+    device = getattr(call, "whisper_device", "auto")
+    compute = getattr(call, "whisper_compute_type", "int8")
+    tries = []
+    if device in ("auto", "cuda") and (device == "cuda" or _cuda_available()):
+        tries.append(("cuda", "int8_float16" if compute == "int8" else compute))
+    if device != "cuda":
+        tries.append(("cpu", compute if compute != "float16" else "int8"))
+    error = None
+    for where, kind in tries:
+        try:
+            model = WhisperModel(size, device=where, compute_type=kind, cpu_threads=threads,
+                                 download_root=str(folder))
+            took = _warm_up(model)
+            debug_log.log("speech", f"Whisper '{size}' ready on {where}", one_answer_takes=f"{took:.2f}s",
+                          threads=threads if where == "cpu" else "-")
+            return model
+        except Exception as problem:        # e.g. graphics-card drivers missing: try the CPU
+            error = problem
+            debug_log.log("speech", f"Whisper on {where} failed", error=f"{type(problem).__name__}: {problem}")
+    raise error
 
 
 def preload(model_root, lang="en"):
@@ -177,16 +268,36 @@ def last_sarah_line(record):
     return ""
 
 
+def _tail(context):
+    """The end of Sarah's last line, as much as [call] whisper_question_chars allows."""
+    from config import get_settings
+    chars = int(getattr(get_settings().call, "whisper_question_chars", 220))
+    return " ".join((context or "").split())[-chars:] if chars > 0 else ""
+
+
 def with_context(prompt, context, lang="en"):
     """The hint words + what Sarah just asked. Whisper reads this as "the conversation so far", so a
     short "yes yes" after "Did you take your Metformin?" is heard as an answer, not a stock phrase."""
-    context = " ".join((context or "").split())[-220:]       # Whisper only reads ~200 words back
+    context = _tail(context)                               # Whisper only reads ~200 words back
     return (prompt or hints(lang)) + (" " + context if context else "")
 
 
 def _decode(model, audio, lang, prompt, beam, temperature):
     from config import get_settings
     call = get_settings().call
+    frames = _window_frames(len(audio) / RATE, call)
+    if frames:
+        _window.frames = frames
+        try:
+            text, sure = _decode_once(model, audio, lang, prompt, beam, temperature, call)
+        finally:
+            _window.frames = None
+        if not _repeats(text):
+            return text, sure
+    return _decode_once(model, audio, lang, prompt, beam, temperature, call)
+
+
+def _decode_once(model, audio, lang, prompt, beam, temperature, call):
     threshold = getattr(call, "whisper_no_speech_threshold", 0.6)
     segments, _info = model.transcribe(
         audio, language="fr" if lang == "fr" else "en", beam_size=beam,
@@ -197,19 +308,17 @@ def _decode(model, audio, lang, prompt, beam, temperature):
     for seg in segments:
         # silence only when Whisper thinks "no speech" AND is unsure of the words (BUG FIX: a short
         # "yes" often gets a high no-speech score on its own, and was thrown away)
-        silent = getattr(seg, "no_speech_prob", 0) >= threshold and getattr(seg, "avg_logprob", 0) < -0.7
+        silent = getattr(seg, "no_speech_prob", 0) >= threshold and \
+            getattr(seg, "avg_logprob", 0) < float(getattr(call, "whisper_silence_unsure_below", -0.7))
         if seg.text.strip() and not silent:
             kept.append(seg.text.strip())
             sure.append(getattr(seg, "avg_logprob", 0.0))
     return " ".join(kept).strip(), (min(sure) if sure else -9.0)
 
 
-def transcribe(model, raw, lang, prompt=None, beam=None, context=""):
-    """Raw 16-bit audio -> cleaned text (or "" if it was noise). beam=1 for quick live previews.
-
-    context = what Sarah just said (her question). Unsure results and Whisper's stock phrases get a
-    second, independent listen (different prompt, wider search); a stock phrase is only kept if the
-    second listen hears it too. Settings: [call] whisper_* in settings.toml."""
+def first_listen(model, raw, lang, prompt=None, beam=None, context=""):
+    """Whisper's first listen. Cheap to throw away: an early guess that turns out out-of-date never
+    pays for the double-check (that only runs, in finish(), on words that are actually used)."""
     import numpy as np
     from config import get_settings
     call = get_settings().call
@@ -220,23 +329,44 @@ def transcribe(model, raw, lang, prompt=None, beam=None, context=""):
     audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     hint = prompt or hints(lang)
     text, sure = _decode(model, audio, lang, with_context(hint, context, lang), beam, temperature)
-    clean = lambda t: t.lower().strip(" .!?,")
-    stock = clean(text) in _suspicious()
+    stock = _clean(text) in _suspicious()
     unsure = sure < float(getattr(call, "whisper_unsure_below", -0.8))
-    if text and (stock or unsure) and getattr(call, "whisper_double_check", True) and beam > 1:
-        again, sure_again = _decode(model, audio, lang, " ".join((context or "").split())[-220:] or None,
-                                    max(beam, 5), 0.0)
+    check = bool(text and (stock or unsure) and getattr(call, "whisper_double_check", True) and beam > 1)
+    return {"text": text, "sure": sure, "stock": stock, "check": check, "audio": audio, "beam": beam,
+            "hint": hint, "context": context}
+
+
+def finish(first, model, lang, check_model=None):
+    """The first listen -> the final words: a second listen when it was unsure or heard one of
+    Whisper's stock phrases (a stock phrase is only kept if the second listen hears it too), then
+    the noise filters. check_model = a bigger, more accurate model for that second listen."""
+    from config import get_settings
+    call = get_settings().call
+    text, sure, context = first["text"], first["sure"], first["context"]
+    if first["check"]:
+        again, sure_again = _decode(check_model or model, first["audio"], lang, _tail(context) or None,
+                                    max(first["beam"], int(getattr(call, "whisper_double_check_beam", 5))), 0.0)
         from .. import debug_log
         debug_log.log("speech", "double-checked", first=debug_log.snippet(text), second=debug_log.snippet(again),
-                      why="stock phrase" if stock else "unsure")
-        if stock:
-            if clean(again) != clean(text):        # the second listen disagrees with the stock phrase
-                text = "" if (not again or clean(again) in _suspicious()) else again
-        elif again and sure_again > sure:          # unsure: keep whichever listen was surer
-            text = again
-    if clean(text) in _ignored():
+                      why="stock phrase" if first["stock"] else "unsure")
+        if first["stock"]:
+            if _clean(again) != _clean(text):      # the second listen disagrees with the stock phrase
+                text = "" if (not again or _clean(again) in _suspicious()) else again
+        elif again and (check_model is not None or sure_again > sure):
+            text = again                           # unsure: the accurate model (or the surer listen) wins
+    if _clean(text) in _ignored():
         return ""
-    return "" if _only_hint_words(text, hint) else text
+    return "" if _only_hint_words(text, first["hint"]) else text
+
+
+def _clean(text):
+    return (text or "").lower().strip(" .!?,")
+
+
+def transcribe(model, raw, lang, prompt=None, beam=None, context="", check_model=None):
+    """Raw 16-bit audio -> cleaned text (or "" if it was noise). beam=1 for quick live previews.
+    context = what Sarah just said (her question). Settings: [call] whisper_* in settings.toml."""
+    return finish(first_listen(model, raw, lang, prompt, beam, context), model, lang, check_model)
 
 
 def _only_hint_words(text, hint):
@@ -269,8 +399,10 @@ class Segmenter:
             self.noise_ratio = float(getattr(call, "speech_noise_ratio", 2.0))
             self.min_level = float(getattr(call, "speech_min_level", 0.015))
             window = float(getattr(call, "noise_window_seconds", 6.0))
+            self.percentile = int(getattr(call, "noise_percentile", 10))
+            self.quiet_ratio = float(getattr(call, "speech_end_quiet_ratio", 0.8))
         except Exception:
-            self.noise_ratio, self.min_level, window = 2.0, 0.015, 6.0
+            self.noise_ratio, self.min_level, window, self.percentile, self.quiet_ratio = 2.0, 0.015, 6.0, 10, 0.8
         # the room's own loudness = the quietest moments of the last few seconds (always kept up to
         # date, even while someone talks, so a noisy room can never leave it "listening" forever)
         self.levels = deque(maxlen=max(10, round(window * RATE / BLOCK)))
@@ -290,7 +422,7 @@ class Segmenter:
         # Whisper's own silence filter throws away anything that wasn't really speech.
         self.levels.append(level)
         ordered = sorted(self.levels)
-        self.noise = ordered[len(ordered) // 10]            # 10th percentile = the room's background
+        self.noise = ordered[len(ordered) * self.percentile // 100]   # the room's background
         threshold = max(self.min_level, self.noise * self.noise_ratio) / self.sensitivity
         if not self.speaking:
             self.history = (self.history + [raw])[-self.pre_roll:]
@@ -301,7 +433,7 @@ class Segmenter:
         self.buffer.append(raw)
         if level >= threshold:
             self.loud_blocks += 1
-        if level < threshold * 0.8:
+        if level < threshold * self.quiet_ratio:
             self.quiet_blocks += 1
         else:
             if self.quiet_blocks:
@@ -363,6 +495,33 @@ def run(listener, model=None):
                           getattr(call, "max_sentence_seconds", MAX_UTTERANCE))
     # one Whisper job at a time (they share the CPU); early guesses and full sentences queue here
     whisper = ThreadPoolExecutor(max_workers=1)
+    # what the call screen needs to know to treat everything said in one turn as ONE message:
+    # "speaking" = the patient is talking right now; "pending" = their words still being written down.
+    # BUG FIX: a pause mid-sentence ("Okay... I've been feeling well") used to send "Okay." on its own;
+    # the rest arrived while Sarah was answering and was used as the patient's NEXT answer.
+    activity = {"speaking": False, "pending": 0}
+    listener.activity = activity
+    counts = threading.Lock()
+    running = {"jobs": 0}
+
+    def submit(audio, work=None):
+        """Queue one Whisper run (a first listen, or `work`); counted, so live previews never compete
+        with it for the CPU."""
+        with counts:
+            running["jobs"] += 1
+        job = whisper.submit(work) if work else whisper.submit(
+            first_listen, model, audio, lang, prompt, context=getattr(listener, "context", ""))
+
+        def finished_job(_job):
+            with counts:
+                running["jobs"] -= 1
+        job.add_done_callback(finished_job)
+        return job
+
+    def queue_sentence(audio, job):
+        with counts:
+            activity["pending"] += 1
+        sentences.put((audio, job))
     # live previews get their own lane, so the real (final) transcription never waits behind one
     previews = ThreadPoolExecutor(max_workers=1)
     early = {"pause": None, "job": None}
@@ -372,7 +531,7 @@ def run(listener, model=None):
             "sentence": 0}
     # while Sarah talks the mic is "muted" for transcription, but we still watch the loudness (so the
     # patient can interrupt her) and keep the last moment of audio, so their first words aren't lost
-    preroll = deque(maxlen=max(1, round(getattr(call, "interrupt_keep_seconds", 0.8) * RATE / BLOCK)))
+    preroll = deque(maxlen=max(1, round(getattr(call, "interrupt_keep_seconds", 1.5) * RATE / BLOCK)))
     was_muted = {"value": False}
     silent = {"blocks": 0, "warned": False}
 
@@ -394,15 +553,18 @@ def run(listener, model=None):
                 continue
             try:
                 began = time.monotonic()
-                if job is None:
-                    job = whisper.submit(transcribe, model, audio, lang, prompt,
-                                         context=getattr(listener, "context", ""))
-                text = job.result()
+                if job is None or job.cancelled():
+                    job = submit(audio)
+                first = job.result()
+                text = submit(None, lambda: finish(first, model, lang)).result() if first["check"] else \
+                    finish(first, model, lang)
                 from .. import debug_log
                 debug_log.log("speech", "transcribed", wait_after_pause=round(time.monotonic() - began, 2),
                               early_guess=job is not None and job is early.get("used"),
                               audio_seconds=round(len(audio) / 2 / RATE, 1))
             except Exception as error:
+                with counts:
+                    activity["pending"] = 0
                 events.put(("error", f"Speech recognition failed: {type(error).__name__}: {error}"))
                 stop.set()
                 capture_done.set()
@@ -412,6 +574,9 @@ def run(listener, model=None):
             else:
                 from .. import debug_log
                 debug_log.log("speech", "Whisper heard only noise (ignored)")
+            with counts:          # AFTER the final is queued, so the screen never sees "nothing pending"
+                activity["pending"] = max(0, activity["pending"] - 1)   # with the words still unseen
+            events.put(("pending", activity["pending"]))
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
 
@@ -425,17 +590,26 @@ def run(listener, model=None):
                 continue
             if muted.is_set():
                 segmenter.reset()
+                if activity["speaking"]:
+                    activity["speaking"] = False
+                    events.put(("speech", False))
+                preroll.append((time.monotonic(), raw))      # kept, so the patient's first words survive
                 if getattr(listener, "watch_while_muted", False):
-                    preroll.append(raw)
                     events.put(("echo_level", audio_level(raw)))
                 was_muted["value"] = True
                 continue
             if was_muted["value"]:
                 was_muted["value"] = False
-                if getattr(listener, "take_preroll", False):   # the patient cut Sarah off: keep their start
-                    listener.take_preroll = False
-                    for old in preroll:
-                        segmenter.feed(old, audio_level(old))
+                keep_after = getattr(listener, "keep_after", None)
+                if getattr(listener, "take_preroll", False) and keep_after is None:
+                    keep_after = 0.0                           # the patient cut Sarah off: keep their start
+                listener.take_preroll, listener.keep_after = False, None
+                if keep_after is not None:
+                    # BUG FIX: an answer that started right after Sarah stopped (inside the echo pause)
+                    # lost its first words. Only audio from after her echo has died away is replayed.
+                    for at, old in preroll:
+                        if at >= keep_after:
+                            segmenter.feed(old, audio_level(old))
                 preroll.clear()
             level = audio_level(raw)
             events.put(("level", level))
@@ -446,24 +620,39 @@ def run(listener, model=None):
             if listener.transcribe:
                 pause_before = segmenter.pause
                 finished = segmenter.feed(raw, level)
+                talking = segmenter.speaking or finished is not None
+                if segmenter.speaking != activity["speaking"]:
+                    activity["speaking"] = segmenter.speaking
+                    events.put(("speech", segmenter.speaking))   # the screen shows "…" at once
                 guess = segmenter.early_audio()
                 if guess:   # just went quiet: start writing it down now, in case this is the end
-                    early.update(pause=segmenter.pause, job=whisper.submit(transcribe, model, guess, lang, prompt,
-                                                                          context=getattr(listener, "context", "")))
+                    early["want"] = segmenter.pause
+                if early.get("want") is not None:
+                    old = early.get("job")
+                    if old is not None and early.get("pause") != early["want"] and old.cancel():
+                        old = None                           # an older guess still waiting: drop it
+                    if early["want"] != segmenter.pause or not segmenter.speaking:
+                        early["want"] = None                 # they talked again (or it ended): too late
+                    elif old is None or old.done():
+                        # never queue a guess behind one still running (it would only delay the
+                        # final); try again on the next block, still inside the same pause
+                        early.update(pause=segmenter.pause, job=submit(b"".join(segmenter.buffer)), want=None)
                 if finished:
                     # the early guess counts only if they did not talk again since it was made
                     job = early["job"] if early["pause"] == pause_before else None
+                    if early["job"] is not None and job is None:
+                        early["job"].cancel()                 # out of date: don't let it hold the CPU
                     early["used"] = job
                     early.update(pause=None, job=None)
-                    sentences.put((finished, job))
+                    queue_sentence(finished, job)
                     live["sentence"] += 1
                     live["blocks"] = 0
-                elif live["on"] and segmenter.speaking and not segmenter.quiet_blocks:
-                    # (only while they are actually talking: once they pause, the CPU is kept free
-                    # for the real transcription, so Sarah's answer is never slowed down by a preview)
+                elif live["on"] and talking and not segmenter.quiet_blocks:
+                    # (only while they are actually talking, and never while a real transcription
+                    # runs: the CPU goes to the words Sarah answers to, not to the live preview)
                     live["blocks"] += 1
                     busy = live["job"] is not None and not live["job"].done()
-                    guessing = early["job"] is not None and not early["job"].done()
+                    guessing = running["jobs"] > 0 or activity["pending"] > 0
                     if live["blocks"] >= live["every"] and not busy and not guessing:
                         live["blocks"] = 0
                         number = live["sentence"]
@@ -479,11 +668,12 @@ def run(listener, model=None):
             raw = blocks.get_nowait()
             finished = segmenter.feed(raw, audio_level(raw))
             if finished:
-                sentences.put((finished, None))
+                queue_sentence(finished, None)
         if listener.transcribe and not muted.is_set():
             last = segmenter.flush()
             if last:
-                sentences.put((last, None))
+                queue_sentence(last, None)
+        activity["speaking"] = False
     capture_done.set()
     if sentences.qsize() or thread.is_alive():
         events.put(("status", "Finishing…"))

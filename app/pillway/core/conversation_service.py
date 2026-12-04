@@ -363,9 +363,10 @@ class ConversationService:
             return self._handle(patient_id, text, channel, on_update or (lambda: None), started)
         finally:
             self.busy.discard(patient_id)
-            self._turns_since_memory[patient_id] = self._turns_since_memory.get(patient_id, MEMORY_EVERY_N_TURNS - 1) + 1
+            every = int(getattr(get_settings().ai, "memory_every_n_messages", MEMORY_EVERY_N_TURNS))
+            self._turns_since_memory[patient_id] = self._turns_since_memory.get(patient_id, every - 1) + 1
             if (self.brain.live and get_settings().ai.conversation_style == "natural"
-                    and self._turns_since_memory[patient_id] >= MEMORY_EVERY_N_TURNS):
+                    and self._turns_since_memory[patient_id] >= every):
                 # update Sarah's memory in the background, without making the patient wait.
                 # Only every few messages: it saves AI calls (and free tiers allow few requests per minute).
                 self._turns_since_memory[patient_id] = 0

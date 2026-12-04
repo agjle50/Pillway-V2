@@ -115,8 +115,9 @@ class CallMixin:
         smooth = smooth + (level - smooth) * (0.5 if level > smooth else 0.2)  # quick to rise, slow to settle
         state["level_smooth"] = smooth
         gap, width = self.S(EQ_GAP), max(2, self.S(EQ_WIDTH))
-        middle = (EQ_BARS - 1) / 2
-        for index in range(EQ_BARS):
+        bars = int(getattr(get_settings().call, "equalizer_bars", EQ_BARS))
+        middle = (bars - 1) / 2
+        for index in range(bars):
             # taller in the middle, shorter at the edges, each bar wobbling a little on its own
             shape = 1.0 - (abs(index - middle) / (middle + 1)) ** 1.6
             wobble = 0.65 + 0.35 * math.sin(t * (5.0 + index * 0.9) + index * 1.7)

@@ -8,11 +8,10 @@ once with the correction; if it fails again it shows SAFE_FALLBACK and logs the 
 """
 
 import re
+from .content import load as _load_content
 
-SAFE_FALLBACK = {
-    "en": "That's a great question for your pharmacist, I've sent it to them.",
-    "fr": "C'est une excellente question pour votre pharmacien, je la lui ai transmise.",
-}
+_WORDS = _load_content("word_lists")["output_guard"]   # data/word_lists.json
+SAFE_FALLBACK = dict(_WORDS['safe_fallback'])
 
 _MED_VERB = r"(?:start|stop|skip|quit|pause|double|increase|decrease|reduce|lower|raise|change|adjust|switch|hold|cut)"
 _MED_NOUN = r"(?:medication|medicine|meds|pills?|tablets?|dose|dosage|insulin|metformin|ramipril|amlodipine|prescription)"

@@ -19,6 +19,7 @@ FILES = {
     "french_strings": lambda s: s.french.french_strings_file,
     "follow_up_topics": lambda s: "data/follow_up_topics.json",
     "keywords": lambda s: getattr(s.ai, "keywords_file", "") or "data/keywords.json",
+    "word_lists": lambda s: getattr(s.ai, "word_lists_file", "") or "data/word_lists.json",
 }
 
 

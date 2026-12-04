@@ -15,15 +15,13 @@ the patient allows reminders (CASL), and every task can be switched off. No dupl
 import re
 
 from ..storage.patient_store import new_id
+from .content import load as _load_content
 
-MEDICATION_WORDS = ("medication", "medicine", "pill", "tablet", "dose", "insulin", "metformin", "refill", "médicament")
+_WORDS = _load_content("word_lists")["tasks"]   # data/word_lists.json
+MEDICATION_WORDS = tuple(_WORDS['medication_words'])
 TIME_RE = re.compile(r"\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?\s*m\b\.?", re.I)
 # words -> (hour 0-23, minute) when no clock time was given
-WHEN_WORDS = (("before breakfast", (7, 30)), ("after breakfast", (8, 30)), ("breakfast", (7, 30)),
-              ("after lunch", (13, 0)), ("lunch", (12, 0)), ("after dinner", (19, 0)), ("after supper", (19, 0)),
-              ("biggest meal", (19, 0)), ("dinner", (18, 0)), ("supper", (18, 0)), ("bedtime", (21, 30)),
-              ("before bed", (21, 30)), ("morning", (8, 0)), ("evening", (19, 0)), ("night", (21, 0)),
-              ("déjeuner", (7, 30)), ("dîner", (12, 0)), ("souper", (18, 0)), ("matin", (8, 0)), ("soir", (19, 0)))
+WHEN_WORDS = tuple((words, tuple(at)) for words, at in _WORDS['when_words'])
 
 
 MAX_TASKS = 6
@@ -31,10 +29,7 @@ MAX_TASKS = 6
 # DOES (checking your sugar, walking...), not a word it mentions: "Walk after dinner to lower your
 # blood sugar" is a walk, and "Swap sugary drinks for water" is not a sugar check (BUG FIX: both
 # used to be thrown away as repeats of the morning sugar check).
-TOPICS = {"walk": r"\bwalk|\bmarch|activit", "plate": r"plate|assiette|vegetable|légume",
-          "feet": r"\bfoot\b|\bfeet\b|\bpieds?\b", "eye": r"\beyes?\b|\bvue\b",
-          "sugar": r"\b(?:check|test|measure|mesurez|vérifiez)\b[^.]{0,25}\b(?:sugar|glyc)",
-          "pressure": r"\b(?:check|measure|take|mesurez|prenez)\b[^.]{0,25}\b(?:blood pressure|tension)"}
+TOPICS = dict(_WORDS['topics'])
 
 
 def topic_of(label):
@@ -135,7 +130,8 @@ def generate(record):
         if topic:
             topics.add(topic)
         result.append(task)
-    result = result[:MAX_TASKS]
+    from config import get_settings
+    result = result[:int(getattr(get_settings().patient, "max_daily_tasks", MAX_TASKS))]
     result.sort(key=lambda t: (t["ampm"] == "PM", int(t["time"].split(":")[0]) % 12, t["time"]))
     return result
 
