@@ -92,6 +92,19 @@ def clean_base_url(base_url):
     return base
 
 
+# OpenAI's reasoning models (o1, o3, o4-mini, gpt-5...; also "openai/o3" on OpenRouter) only accept
+# max_completion_tokens and their default temperature.
+REASONING_MODEL = re.compile(r"(?:^|/)(?:o\d|gpt-5)", re.I)
+
+
+def for_reasoning_model(body):
+    body = dict(body)
+    if "max_tokens" in body:
+        body["max_completion_tokens"] = body.pop("max_tokens")
+    body.pop("temperature", None)
+    return body
+
+
 def read_reply(data):
     """The answer text from DeepSeek's response JSON. Raises ValueError if there's nothing usable."""
     choice = (data.get("choices") or [{}])[0]
@@ -128,7 +141,18 @@ class DeepSeekClient:
                           self.deepseek_thinking)
         if config.get("temperature") is not None:
             body["temperature"] = config["temperature"]   # ignored by DeepSeek while it "thinks" (docs)
-        return SimpleNamespace(text=read_reply(self.post(body, timeout)))
+        if not self.deepseek_thinking and REASONING_MODEL.search(model):
+            body = for_reasoning_model(body)
+        try:
+            return SimpleNamespace(text=read_reply(self.post(body, timeout)))
+        except RuntimeError as error:
+            # Some services reject max_tokens or a custom temperature (OpenAI's newer models say
+            # "use max_completion_tokens" / "temperature does not support 0.7"): ask once more without.
+            low = str(error).lower()
+            if self.deepseek_thinking or not ("max_tokens" in low or "temperature" in low) or "max_tokens" not in body \
+                    and "temperature" not in body:
+                raise
+            return SimpleNamespace(text=read_reply(self.post(for_reasoning_model(body), timeout)))
 
     def post(self, body, timeout):
         request = urllib.request.Request(

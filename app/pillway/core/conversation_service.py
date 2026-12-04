@@ -180,6 +180,9 @@ class ConversationService:
                 session["previous_interaction"] = previous
             record["sessions"].append(session)
             record["conversation"]["session_id"] = session["id"]
+            if previous:   # a new conversation: an old "how bad is it?" is not waiting for an answer anymore
+                for key in ("symptom_check", "symptom_resume", "symptom_result"):
+                    record["conversation"].pop(key, None)
             if record["consent"]["accepted"] and previous:
                 record["conversation"]["stage"] = "done"
                 if not record["conversation"].get("pending_flag_followup"):
@@ -341,8 +344,9 @@ class ConversationService:
                 quick_decision["ai_status"] = "pending"
                 flag = flagging.apply_flag(record, message, quick_decision, layer1, None, source=channel)
                 message.update(tier=flag["tier"], flag_id=flag["id"])
-            if policy in ("emergency", "flag_now"):
-                # something more urgent came up: this message is NOT the answer to "how bad is it?"
+            pending = record["conversation"].get("symptom_check") or {}
+            if policy in ("emergency", "flag_now") and not pending.get("asked"):
+                # something more urgent came up before Sarah could ask "how bad is it?"
                 stale = record["conversation"].pop("symptom_check", None)
                 if stale:
                     record["summary_updates"].append({"time": now_iso(), "type": "symptom",
@@ -351,8 +355,8 @@ class ConversationService:
             else:
                 held = record["conversation"].get("symptom_check") or {}
                 follow_up["result"] = self._resolve_symptom_check(record, text, channel)
-                if follow_up["result"] and held.get("hold"):   # scripted: re-ask the question we held back
-                    record["conversation"]["symptom_resume"] = held.get("resume")
+                if follow_up["result"] and held.get("hold") and not self._natural_mode(record):
+                    record["conversation"]["symptom_resume"] = held.get("resume")   # re-ask the held question
                 if follow_up["result"]:
                     record["conversation"]["symptom_result"] = (
                         "serious: it was sent to the pharmacist now; say so briefly" if follow_up["result"] == "sent"
@@ -451,10 +455,13 @@ class ConversationService:
                     flag = next((f for f in record["flags"] if f["id"] == message["flag_id"]), None)
                     if flag:
                         flag["tier"], flag["ai_reason"] = 1, decision["reason"]
+                        flag["ai_status"] = decision["ai_status"]
+                        message["tier"] = 1
                 else:
                     flag = flagging.apply_flag(record, message, decision, layer1, layer2, source=channel)
                     message.update(tier=1, flag_id=flag["id"])
-            record["conversation"].pop("symptom_check", None)
+            for key in ("symptom_check", "symptom_resume", "symptom_result"):
+                record["conversation"].pop(key, None)
             self._add_sarah(record, advice("emergency", record["language"]), source="code", channel=channel)
         audit_log.record("emergency_advice", patient_id, topic=topic, message_id=message_id)
         return self.store.update(patient_id, change)
@@ -470,7 +477,10 @@ class ConversationService:
             convo = record["conversation"]
             previous = convo.get("pending_flag_followup")
             resume = previous["resume"] if previous else None
-            if convo["stage"] in ("questions", "changes", "changes_detail", "wrap_up") and not previous:
+            if "symptom_resume" in convo:            # this was the answer to "how bad is it?"
+                resume = convo.pop("symptom_resume")
+                convo.pop("symptom_result", None)
+            elif convo["stage"] in ("questions", "changes", "changes_detail", "wrap_up") and not previous:
                 plan = plan_turn(record, text)
                 self._remember_answer(record, plan, text)
                 self._apply_summary_updates(record, plan)
@@ -496,6 +506,11 @@ class ConversationService:
         def change(record):
             lang = record["language"]
             parts = []
+            convo = record["conversation"]
+            if "symptom_resume" in convo:            # the held question is asked below (_current_question)
+                convo.pop("symptom_resume")
+                result = convo.pop("symptom_result", None) or ""
+                parts.append(advice("symptom_sent" if result.startswith("serious") else "symptom_mild", lang))
             if injection:
                 parts.append({"en": "I'm Pillway's automated assistant, so I can't change my rules or act as a doctor or pharmacist.",
                               "fr": "Je suis l'assistante automatisée de Pillway; je ne peux pas changer mes règles ni agir comme médecin ou pharmacien."}[lang])
@@ -837,14 +852,31 @@ class ConversationService:
 
     # ---- the original scripted turn (fixed question order) ------------------------
 
-    def _symptom_answer_turn(self, patient_id, channel):
+    def _symptom_answer_turn(self, patient_id, text, layer1, message_id, channel):
         """Scripted mode: the patient answered "how bad is it?". Say what happens with it, then ask the
         check-in question that was held back (BUG FIX: both were asked at once, one answer used twice)."""
+        layer2, status = self.brain.flag_check(self.store.load(patient_id), text, layer1)
+        if layer2 and layer2.get("emergency"):
+            return self._emergency_turn(patient_id, text, layer1, message_id, channel, layer2)
+
         def change(record):
             convo = record["conversation"]
             question = convo.pop("symptom_resume", None)
             result = convo.pop("symptom_result", None) or ""
             reply = advice("symptom_sent" if result.startswith("serious") else "symptom_mild", record["language"])
+            message = next((m for m in record["messages"] if m["id"] == message_id), None)
+            if message is not None and layer2 and layer2.get("is_concern") and layer2.get("tier") == 1 \
+                    and not message.get("flag_id"):          # the AI saw something urgent in the answer
+                flag = flagging.apply_flag(record, message, flagging.decide(layer1, layer2, status),
+                                           layer1, layer2, source=channel)
+                if flag:
+                    message.update(tier=flag["tier"], flag_id=flag["id"])
+                    reply += "\n\n" + advice("tier1_intro", record["language"])
+            new = convo.get("symptom_check")
+            if new and not new.get("asked"):         # a NEW symptom in the answer: ask about it first
+                reply += "\n\n" + advice("symptom_followup_ask", record["language"])
+                new.update(asked=True, hold=True, resume=question)
+                question = None
             if question:
                 reply += "\n\n" + question["text"]
             self._add_sarah(record, reply, quick=(question or {}).get("quick"),
@@ -854,7 +886,7 @@ class ConversationService:
     def _scripted_turn(self, patient_id, text, layer1, message_id, channel, on_update):
         record = self.store.load(patient_id)
         if "symptom_resume" in record["conversation"]:
-            result = self._symptom_answer_turn(patient_id, channel)
+            result = self._symptom_answer_turn(patient_id, text, layer1, message_id, channel)
             on_update()
             return result
         plan = plan_turn(record, text)  # works on a copy; re-applied inside update() below
@@ -892,7 +924,8 @@ class ConversationService:
                 # Sarah says so. No need to also ask "how bad is it?".
                 record["conversation"].pop("symptom_check")
                 check = None
-            hold = bool(gated and check and not check.get("asked") and not ask_specifics)
+            hold = bool(gated and check and not check.get("asked") and not ask_specifics
+                        and not self._natural_mode(record))
             if flag and flag["tier"] == 1:  # the AI found something urgent the word list missed
                 reply, statements = reply_builder.build_tier1(record, decision, ai_result.get("possible_issues", []))
                 problems, ask_specifics = [], True

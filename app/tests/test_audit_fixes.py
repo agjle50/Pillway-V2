@@ -163,3 +163,84 @@ class CallVoiceTests(unittest.TestCase):
         state = {"voice": "deepseek"}          # already chosen by an earlier test: keep it
         self._run_lock(state, "microsoft")
         self.assertEqual(state["voice"], "deepseek")
+
+
+class OpenAIModelTests(unittest.TestCase):
+    def _client(self, sent, fail_first=None):
+        from pillway.ai.deepseek import DeepSeekClient
+        client = DeepSeekClient("key", base_url="https://api.openai.com/v1", deepseek_thinking=False)
+
+        def post(body, timeout):
+            sent.append(body)
+            if fail_first and len(sent) == 1:
+                raise RuntimeError(fail_first)
+            return {"choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]}
+        client.post = post
+        return client
+
+    def test_newer_openai_models_get_max_completion_tokens_and_no_temperature(self):
+        sent = []
+        self._client(sent).generate_content("gpt-5-mini", "hi", {"max_output_tokens": 500, "temperature": 0.7})
+        self.assertEqual(sent[0].get("max_completion_tokens"), 500)
+        self.assertNotIn("max_tokens", sent[0])
+        self.assertNotIn("temperature", sent[0])
+
+    def test_older_models_keep_temperature_but_retry_if_the_service_refuses_it(self):
+        sent = []
+        self._client(sent).generate_content("gpt-4o-mini", "hi", {"max_output_tokens": 500, "temperature": 0.7})
+        self.assertEqual((sent[0]["max_tokens"], sent[0]["temperature"]), (500, 0.7))
+        sent = []
+        self._client(sent, "400 the request was not in the right format: Unsupported parameter: 'max_tokens'") \
+            .generate_content("some-new-model", "hi", {"max_output_tokens": 500, "temperature": 0.7})
+        self.assertEqual(len(sent), 2)
+        self.assertIn("max_completion_tokens", sent[1])
+
+
+class SweepFixTests(unittest.TestCase):
+    """Second-pass review: problems found in the first round of fixes."""
+
+    def setUp(self):
+        use_temp_settings()
+        self.service = ConversationService()
+        self.service.submit_intake("maria", GOOD_FORM)
+        self.service.accept_consent("maria")
+        self.service.start_check_in("maria")
+        self.service.handle_message("maria", "no changes")
+
+    def test_answer_plus_medication_question_does_not_leave_the_question_held(self):
+        self.service.handle_message("maria", "I've had a headache")
+        record = self.service.handle_message("maria", "about a 2. Can I take ibuprofen with my metformin?")
+        self.assertNotIn("symptom_resume", record["conversation"])
+        before = dict(record["conversation"]["answers"])
+        record = self.service.handle_message("maria", "No, never")
+        self.assertNotEqual(record["conversation"]["answers"], before)     # the answer was recorded
+
+    def test_an_urgent_answer_is_not_saved_as_the_unseen_question(self):
+        self.service.handle_message("maria", "I've had a headache")
+        record = self.service.handle_message("maria", "the headache is really bad, an 8")
+        self.assertNotIn("the headache is really bad, an 8", str(record["conversation"]["answers"]))
+        self.assertIn(("headache", 2), open_flags(record))
+
+    def test_a_new_symptom_in_the_answer_gets_its_own_follow_up(self):
+        self.service.handle_message("maria", "I've had a headache")
+        record = self.service.handle_message("maria", "about a 3, and I'm dizzy too")
+        self.assertTrue(record["conversation"]["symptom_check"]["asked"])
+        self.assertIn("1 to 10", record["messages"][-1]["text"])
+
+    def test_a_new_session_forgets_an_old_unanswered_follow_up(self):
+        first = self.service.start_session("maria")
+        self.service.handle_message("maria", "I've had a headache")
+        self.service.end_session("maria", first, 60)
+        self.service.start_session("maria")
+        record = self.service.store.load("maria")
+        self.assertNotIn("symptom_check", record["conversation"])
+
+    def test_negated_verbs_and_stray_numbers(self):
+        for text in ["I haven't slept for days", "It hasn't stopped since yesterday", "Ça ne passe pas depuis des jours"]:
+            self.assertTrue(flag_policy.serious_answer(text) or flag_policy.stated_urgent(text), text)
+        for text in ["It's a 2, I'm 7 months pregnant", "maybe a 2, my sugar was 8.2", "a 3, it started at 10"]:
+            self.assertFalse(flag_policy.serious_answer(text), text)
+
+    def test_plain_confused_is_asked_about_not_ignored_and_not_911(self):
+        text = "my wife says I seem confused"
+        self.assertEqual(flag_policy.classify(check_message(text), text), "follow_up")

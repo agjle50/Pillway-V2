@@ -36,7 +36,12 @@ DEFAULTS = {
 }
 
 # "not worse", "nothing urgent", "pas grave": a word right after one of these doesn't count
-NEGATION = re.compile(r"(?:\bnot|\bno|n't|\bnever|\bnothing|\bpas|\bjamais)\s+(?:\w+\s+){0,2}$")
+# Only words that negate the phrase itself ("not worse", "nothing urgent", "doesn't feel worse",
+# "pas grave"), NOT a negated verb before it ("haven't slept for days", "hasn't stopped").
+NEGATION = re.compile(r"(?:\b(?:not|no|never|nothing)\s+(?:(?:any|that|so|too|very|really|getting|feeling)\s+)?"
+                      r"|n't\s+(?:feel|feels|seem|seems|look|looks|get|getting|think it's)\s+(?:any\s+)?"
+                      r"|\bpas\s+(?:si\s+|très\s+|trop\s+)?)$")
+DURATION = re.compile(r"^(?:for|since|all|a few|depuis)\b")
 NUMBER_WORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
                 "eight": 8, "nine": 9, "ten": 10, "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5,
                 "sept": 7, "huit": 8, "neuf": 9, "dix": 10}
@@ -56,7 +61,7 @@ def _has(text, phrases):
     low = (text or "").lower().replace("\u2019", "'")
     for phrase in phrases:
         for found in re.finditer(r"(?<![a-zà-ÿ])" + re.escape(phrase.lower()) + r"(?![a-zà-ÿ])", low):
-            if not NEGATION.search(low[:found.start()]):
+            if DURATION.match(phrase.lower()) or not NEGATION.search(low[:found.start()]):
                 return True
     return False
 
@@ -75,11 +80,20 @@ def score_out_of_ten(text, bare_number=False):
         return int(match.group(1))
     if not bare_number:
         return None
-    # the highest 0-10 number that isn't a time or a duration ("since 9 am, about a 4" -> 4)
-    scores = [int(n) if n.isdigit() else NUMBER_WORDS[n] for n in re.findall(
-        r"\b(10|[0-9]|[a-z]+)\b(?!\s*(?:am\b|pm\b|a\.m|p\.m|h\b|:|%|days?|jours?|weeks?|semaines?|hours?|heures?|"
-        r"minutes?|times?|fois|mmol|mg|kg))", low) if n.isdigit() or n in NUMBER_WORDS]
-    return max(scores) if scores else None
+    # Only a number that IS the score: the whole answer ("9"), the start or end of it ("8, since
+    # yesterday"), or "a/an/about/maybe/it's 7". Other numbers (times, readings, "7 months pregnant")
+    # are not guessed at (BUG FIX: the highest number anywhere in the answer was used).
+    number = r"(10|[0-9]|zero|one|two|three|four|five|six|seven|eight|nine|ten|un|deux|trois|quatre|cinq|sept|huit|neuf|dix)"
+    for pattern in (r"^\W*" + number + r"\W*$",
+                    r"(?:\b(?:a|an|une?|about|around|maybe|like|it's|its|it is|c'est|environ|say|probably)\s+)"
+                    + number + r"\b(?![.,]\d)",
+                    r"^\W*" + number + r"\b(?![.,]\d|\s*(?:am|pm|h\b|:|o'clock|months?|mois|days?|jours?|weeks?|years?))",
+                    r"\b" + number + r"\W*$"):
+        match = re.search(pattern, low)
+        if match:
+            word = match.group(1)
+            return int(word) if word.isdigit() else NUMBER_WORDS[word]
+    return None
 
 
 def serious_answer(text):

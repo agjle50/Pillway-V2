@@ -7,13 +7,14 @@ This file builds the de-identified context; ai/client.py sends it.
 """
 
 import json
+import re
 from pathlib import Path
 
 from config import get_settings
 
 from .. import debug_log
 from ..core import intake
-from ..core.deidentify import redact_text, restore_name, safe_profile
+from ..core.deidentify import PLACEHOLDER, redact_text, restore_name, safe_profile
 from ..core.medical_guidance import CARE_PLAN_REFERENCE, MEDICAL_KEYWORDS
 from .client import OK, AIClient
 from .demo_mode import DemoBrain
@@ -221,8 +222,15 @@ class Brain:
             return None
         target = "Canadian French" if lang == "fr" else "English"
         system = instructions("translate").replace("{target}", target)
+        # Sarah writes the name with a capital, so only "Maria" is swapped, never a word like
+        # "day" or "little" that happens to be someone's last name (BUG FIX).
+        first, last = (profile or {}).get("first_name") or "", (profile or {}).get("last_name") or ""
+        names = [n for n in (f"{first} {last}".strip() if first and last else "", first) if len(n) > 1]
+        for item in items:
+            for name in names:
+                item["text"] = re.sub(r"\b" + re.escape(name) + r"\b", PLACEHOLDER, item["text"])
         user = json.dumps({"messages": items}, ensure_ascii=False)
-        data, status = self.client.complete("memory", system, user, "translate", profile=profile)
+        data, status = self.client.complete("memory", system, user, "translate")
         if status != OK:
             return None
         return {t["id"]: {"text": restore_name(t["text"], profile),
