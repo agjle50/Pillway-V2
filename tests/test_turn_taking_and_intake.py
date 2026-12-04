@@ -241,24 +241,21 @@ class VoiceCutOffTests(unittest.TestCase):
         self.assertTrue(finished_playing("stopped", 0, 4000, 7.0))       # stuck: give up
         self.assertFalse(finished_playing("playing", 1000, 4000, 1.0))
 
-    def test_if_the_rest_cant_be_voiced_it_is_still_read_out(self):
+    def test_if_the_rest_cant_be_voiced_the_same_voice_retries_only_the_rest(self):
+        import threading
         from pillway.voice import natural_voice, tts
-        long_text = "First sentence that is long enough to stand alone here. " + "More words follow. " * 30
-        said = []
+        said, done = [], threading.Event()
 
-        def fake_synthesize(chunk, lang):
-            if not chunk.startswith("First"):         # the second part fails (e.g. a network hiccup)
-                raise RuntimeError("voice service hiccup")
-            said.append(chunk)
-            return "first.mp3"
-        with patch.object(natural_voice, "ONE_PIECE", 100), \
-                patch.object(natural_voice, "available", return_value=True), \
-                patch.object(natural_voice, "synthesize", side_effect=fake_synthesize), \
-                patch.object(natural_voice, "play"), \
-                patch.object(tts, "_speak_system", side_effect=lambda text, lang, gen: said.append(text)):
-            tts._speak_natural(long_text, "en", tts._current["generation"])
-        self.assertEqual(len(said), 2)
-        self.assertIn("More words follow", said[1])   # the rest was read, not silently dropped
+        def flaky_microsoft(text, lang, generation):
+            said.append(text)
+            if len(said) == 1:      # the first part plays, then the voice service hiccups
+                raise natural_voice.Unfinished("the rest of the reply", "hiccup")
+        computer = Mock()
+        with patch.dict(tts.VOICES, {"microsoft": flaky_microsoft, "computer": computer}):
+            tts.speak("First part. The rest of the reply", "en", voice="microsoft", on_done=done.set)
+            done.wait(5)
+        self.assertEqual(said, ["First part. The rest of the reply", "the rest of the reply"])
+        computer.assert_not_called()        # never a different voice
 
 
 class FillerTests(unittest.TestCase):
@@ -419,3 +416,46 @@ class AlwaysDraftedTests(unittest.TestCase):
         service.accept_consent("maria")
         service.start_check_in("maria")
         self.assertFalse(service.check_in_ready_for_plan(service.store.load("maria")))
+
+
+class VoiceLockTests(unittest.TestCase):
+    """Priority 1: Sarah's voice must never change accent or gender during a call."""
+
+    def test_ten_calls_with_a_failing_voice_never_switch_to_another_voice(self):
+        import threading
+        from pillway.voice import tts
+        used = []
+
+        def make(name, fail_every=0):
+            calls = {"n": 0}
+
+            def engine(text, lang, generation):
+                calls["n"] += 1
+                used.append(name)
+                if fail_every and calls["n"] % fail_every == 0:
+                    raise RuntimeError("slow voice service")
+            return engine
+        voices = {"deepseek": make("deepseek", fail_every=3), "microsoft": make("microsoft"),
+                  "computer": make("computer"), "pyttsx3": make("pyttsx3")}
+        with patch.dict(tts.VOICES, voices):
+            for _call in range(10):                       # 10 calls x 6 replies, the voice fails now and then
+                for reply in range(6):
+                    done = threading.Event()
+                    tts.speak(f"Reply {reply}.", "en", voice="deepseek", on_done=done.set)
+                    done.wait(5)
+        self.assertEqual(set(used), {"deepseek"})          # not once Microsoft's or the computer's voice
+
+    def test_the_call_locks_one_voice_and_uses_it_for_every_reply(self):
+        app = call_app()
+        app.call_caption_lines = lambda: []
+        with patch("pillway.voice.tts.usable_voices", return_value=["microsoft", "computer"]), \
+                patch("pillway.ui.patient.call_audio.speak") as speak:
+            PillwayApp._speak_on_call(app, "Hello.")
+            speak.call_args.kwargs["on_done"]()
+            PillwayApp._speak_on_call(app, "Second reply.")
+        self.assertEqual([c.kwargs["voice"] for c in speak.call_args_list], ["microsoft", "microsoft"])
+
+    def test_choose_voice_skips_a_voice_that_does_not_work_right_now(self):
+        from pillway.voice import tts
+        with patch("pillway.voice.tts.usable_voices", return_value=["deepseek", "microsoft"]):
+            self.assertEqual(tts.choose_voice("en", check=lambda name: name == "microsoft"), "microsoft")
