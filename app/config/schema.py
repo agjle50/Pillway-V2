@@ -106,6 +106,7 @@ SCHEMA = {
         "whisper_preview_model": ("base", str, ["", "tiny", "base", "small"]),
         "whisper_no_speech_threshold": (0.6, float, (0.1, 1.0)),
         "silence_notice_seconds": (8.0, float, (2.0, 60.0)),
+        "caption_word_gap": (0.3, float, (0.1, 1.5)),
         "microphone_device": ("", str, None),
         "listening_mode": ("continuous", str, ["hold_to_talk", "continuous"]),
         "voice_meter_sensitivity": (1.0, float, (0.1, 5.0)),

@@ -278,36 +278,51 @@ class CallMixin:
                 break
 
     def _draw_caption_words(self, cx, top, width, words, times, colour, size, max_lines, now, fade, weight):
-        """Centred, word-wrapped words; only the last `max_lines` lines (live subtitles scroll up)."""
-        from tkinter import font as tkfont
-        cache = self.__dict__.setdefault("_caption_fonts", {})
+        """Centred, word-wrapped words; only the last `max_lines` lines (live subtitles scroll up).
+
+        Each word is its own text item (so it can fade in on its own), which means WE place the
+        gaps between words. Widths are read from the words as actually drawn (canvas bbox), not from
+        a separate font measurer: on some Windows setups the two disagree and the spaces vanished
+        ("Welcomeback,Maria"). The gap is never smaller than [call] caption_word_gap x the text size.
+        """
         spec = self.font(size, weight)
-        if spec not in cache:
-            cache[spec] = tkfont.Font(root=self, font=spec)
-        measure = cache[spec]
-        space, line_h = measure.measure(" "), measure.metrics("linespace") + self.S(3)
-        lines, current, current_w = [], [], 0
+        canvas = self.c
+        gap_setting = getattr(get_settings().call, "caption_word_gap", 0.3)
+        space = max(self.S(3), abs(spec[1]) * gap_setting)
+        # 1) draw every word off to the side and read its real width and height
+        drawn = []
         for index, word in enumerate(words):
-            w = measure.measure(word)
+            item = canvas.create_text(-10000, -10000, text=word, anchor="nw", font=spec, tags="call_caption")
+            box = canvas.bbox(item) or (0, 0, 0, abs(spec[1]))
+            drawn.append((index, item, box[2] - box[0], box[3] - box[1]))
+        line_h = max([h for *_rest, h in drawn] or [abs(spec[1])]) + self.S(3)
+        # 2) wrap into lines
+        lines, current, current_w = [], [], 0
+        for entry in drawn:
+            w = entry[2]
             if current and current_w + space + w > width:
                 lines.append((current, current_w))
                 current, current_w = [], 0
             current_w += (space if current else 0) + w
-            current.append((index, word, w))
+            current.append(entry)
         if current:
             lines.append((current, current_w))
+        for old, _w in lines[:-max_lines]:          # lines that scrolled away
+            for _i, item, _w2, _h in old:
+                canvas.delete(item)
         lines = lines[-max_lines:]
+        # 3) put the visible words in place, fading each one in
         background = "#ec6234"                      # the call screen's orange behind the captions
         y = top
         for line, line_w in lines:
             x = cx - line_w / 2
-            for index, word, w in line:
+            for index, item, w, _h in line:
                 age = now - times[index] if index < len(times) and fade else fade
                 p = 1.0 if not fade else min(1.0, max(0.0, age / fade))
                 p = 1 - (1 - p) ** 3                    # ease out
                 fill = colour if p >= 1 else self._blend_color(background, colour, p)
-                self.c.create_text(x, y + (1 - p) * self.S(6), text=word, fill=fill, anchor="nw",
-                                   font=spec, tags="call_caption")
+                canvas.coords(item, x, y + (1 - p) * self.S(6))
+                canvas.itemconfigure(item, fill=fill)
                 x += w + space
             y += line_h
         return y

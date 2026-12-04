@@ -344,6 +344,9 @@ voice_engine = "deepseek"
 filler_after_seconds = 4.0
 # Show the small "we can't hear you" notice after this many seconds without hearing the patient.
 silence_notice_seconds = 8.0
+# Space between words in the call captions, as a share of the text size (0.3 = a normal space;
+# raise it if words look squashed together).
+caption_word_gap = 0.3
 # How long the microphone stays closed after Sarah stops talking, so she never hears her own voice
 # (raise it if Sarah answers herself through loud speakers).
 echo_tail_seconds = 0.8
