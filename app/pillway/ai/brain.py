@@ -112,12 +112,6 @@ def conversation_system_prompt(lang="en", channel="chat"):
     return head + job + "\n\n# Existing Sarah guidance" + tail
 
 
-MEMORY_PROMPT = None   # now in ai_instructions/memory.md (see instructions())
-
-
-PROFILE_PROMPT = None  # now in ai_instructions/health_profile.md
-
-
 def patient_context(record, limit=8):
     """Only the facts the AI needs, de-identified. Shown by --show-ai-payload."""
     profile = record["profile"]

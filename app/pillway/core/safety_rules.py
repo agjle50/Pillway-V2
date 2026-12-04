@@ -14,7 +14,7 @@ Tier 3 words (age, background, weight, history) are context only and never alert
 
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 
 from config import get_settings
 
@@ -47,12 +47,6 @@ class SafetyResult:
     @property
     def matched_words(self):
         return [m.phrase for m in self.matches if not m.negated and m.tier in (1, 2)]
-
-    def to_dict(self):
-        data = asdict(self)
-        data["matched_words"] = self.matched_words
-        return data
-
 
 def load_buzzwords(path=None):
     """Read data/buzzwords.json once (cached)."""

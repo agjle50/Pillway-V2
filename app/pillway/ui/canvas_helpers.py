@@ -79,12 +79,6 @@ class CanvasHelpersMixin:
         """Recolour shapes after drawing (works for crisp image shapes and plain items)."""
         smooth.recolor(canvas or self.c, tag, fill=fill, outline=outline)
 
-    def _unused_old_rrect(self, x1, y1, x2, y2, r, **kw):
-        r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-               x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-        return self.c.create_polygon(pts, smooth=True, **kw)
-
     def clickable(self, tag, func):
         bounds = self.c.bbox(tag)
         if bounds:
@@ -133,13 +127,3 @@ class CanvasHelpersMixin:
     def list_header(self, x1, x2, y, title):
         self.text(x1 + self.S(4), y + self.S(16), title, 18, INK, "bold")
 
-    @staticmethod
-    def _toggle_horizontal_scrollbar(canvas, scrollbar):
-        if not canvas.winfo_exists() or not scrollbar.winfo_exists():
-            return
-        bounds = canvas.bbox("all")
-        if bounds and bounds[2] > canvas.winfo_width():
-            if not scrollbar.winfo_manager():
-                scrollbar.pack(side="bottom", fill="x")
-        elif scrollbar.winfo_manager():
-            scrollbar.pack_forget()

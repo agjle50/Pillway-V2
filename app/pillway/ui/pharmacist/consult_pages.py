@@ -113,24 +113,6 @@ class ConsultPagesMixin:
             fill=TEXT_DARK, anchor="nw", width=width - self.S(36), font=self.font(12),
         )
 
-    def _draw_doctor_medication_page(self, x, y, width):
-        height = self.S(300)
-        self._doctor_card(x, y, width, height, "Medication review")
-        columns = ("Medication", "Dose", "Frequency", "Indication", "Prescriber", "Adherence", "Flags")
-        col_w = (width - self.S(36)) / len(columns)
-        for index, title in enumerate(columns):
-            self.text(x + self.S(18) + index * col_w, y + self.S(62), title, 9, TEXT_MUTED, "bold")
-        self.c.create_line(x + self.S(14), y + self.S(82), x + width - self.S(14),
-                           y + self.S(82), fill=BORDER)
-        self.c.create_text(x + self.S(22), y + self.S(112),
-                           text="No medication records saved for this demo patient.",
-                           fill=TEXT_MUTED, anchor="w", font=self.font(11))
-        notes_y = y + height + self.S(16)
-        self._doctor_card(x, notes_y, width, self.S(120), "Pharmacist comments")
-        self.c.create_text(x + self.S(18), notes_y + self.S(52),
-                           text="No pharmacist comments saved.", fill=TEXT_MUTED,
-                           anchor="nw", font=self.font(11))
-
     def _draw_doctor_checklist_page(self, x, y, width):
         items = (
             "Patient information reviewed", "Medication review completed",

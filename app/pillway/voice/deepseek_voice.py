@@ -162,7 +162,11 @@ def speak(text, should_stop, on_playing=None):
             if index and played_any and not should_stop():
                 # a short breath between pieces (each piece is a paragraph or a sentence), so a new
                 # topic doesn't crash straight into the last one
-                out.write(b"\x00\x00" * int(SAMPLE_RATE * _piece_pause()))
+                silence = int(SAMPLE_RATE * _piece_pause())
+                while silence > 0 and not should_stop():    # in small steps, so a stop is instant
+                    step = min(silence, SAMPLE_RATE // 20)
+                    out.write(b"\x00\x00" * step)
+                    silence -= step
             while not should_stop():
                 with stream.changed:
                     available_bytes = len(stream.audio) - position
@@ -180,7 +184,7 @@ def speak(text, should_stop, on_playing=None):
                 elif finished:
                     break
                 else:
-                    stream.wait_for(position + 4800, 0.5)
+                    stream.wait_for(position + 4800, 0.05)
             if should_stop():
                 out.abort()
                 break

@@ -9,7 +9,6 @@ Called by: pillway/app.py (start_live_sync) and the chat/call/pharmacist screens
 
 import threading
 
-from ..storage.patient_store import PatientStore
 
 POLL_MS = 700
 
@@ -71,5 +70,3 @@ class LiveSyncMixin:
                 self._background_done = True
         threading.Thread(target=runner, daemon=True).start()
 
-    def all_records(self):
-        return PatientStore.all(self.store)

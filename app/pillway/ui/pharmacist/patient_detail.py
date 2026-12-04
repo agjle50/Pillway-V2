@@ -41,9 +41,6 @@ class PatientDetailMixin:
             self.doctor_section = section
         self.render()
 
-    def select_doctor_section(self, section):
-        self.select_detail_section(section)
-
     def _bind_detail_shortcuts(self):
         for number, section in enumerate(DETAIL_SECTIONS, start=1):
             self.bind_all(f"<Control-Key-{number}>", lambda _e, s=section: self.doctor_workspace_open

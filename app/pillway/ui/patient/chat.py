@@ -15,9 +15,6 @@ from ..theme import (AMBER, AMBER_SOFT, BORDER, CHAT_BG, INK, NAV_ICON, NAVY, RE
 
 # Flag labels under a patient's message: (label background, label colour, icon, words). Never colour alone.
 FLAG_LABELS = {1: (RED_SOFT, RED_TEXT, "flag", "chat.shared_urgent"), 2: (AMBER_SOFT, AMBER, "alert", "chat.shared_watch")}
-SOFT_BUTTON = "#e9ecf5"     # mic button and similar quiet controls
-
-
 def shown_text(message, lang):
     """A message in the patient's current language (its translation when there is one)."""
     if message.get("role") == "sarah" and message.get("lang", "en") != lang and message.get(f"text_{lang}"):
@@ -218,10 +215,8 @@ class ChatMixin:
         r = self.S(23)
         mic_x, send_x = right - self.S(88), right - self.S(34)
         if get_settings().patient.voice_input:
-            voice_active = getattr(self, "voice_typing_active", False)
-            mic_bg = RED if voice_active else WHITE
-            self.c.create_oval(mic_x - r, mid - r, mic_x + r, mid + r, fill=mic_bg, outline="", tags="chat_mic")
-            self.draw_icon("mic", mic_x, mid, self.S(20), WHITE if voice_active else NAVY, "chat_mic", bg=mic_bg)
+            self._chat_mic_pos = (mic_x, mid, r)
+            self._draw_chat_mic()
             self.clickable("chat_mic", self.voice_typing)
         busy = self.patient_id in self.service.busy
         send_bg = TEXT_SUBTLE if busy else RED

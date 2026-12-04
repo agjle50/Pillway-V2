@@ -3,9 +3,7 @@
 Called by: ui/pharmacist/workspace_router.py.
 """
 
-import tkinter as tk
 
-from ..components.slim_scrollbar import SlimScrollbar
 
 from ..theme import (RED_TEXT, 
     BORDER,
@@ -15,7 +13,6 @@ from ..theme import (RED_TEXT,
     WHITE,
 )
 from ...core.medical_guidance import CARE_PLAN_REFERENCE
-from ...storage.chat_history import format_chat_time
 
 
 class ConsultPagesMoreMixin:
@@ -98,28 +95,3 @@ class ConsultPagesMoreMixin:
                 self.c.create_line(x + self.S(20), line_y + self.S(34),
                                    x + width - self.S(20), line_y + self.S(34), fill=BORDER)
 
-    def _draw_doctor_chat_log(self, x, y, width, bottom):
-        log_y = y + self.S(6)
-        self.doctor_log_frame = tk.Frame(self, bg=WHITE, bd=0, highlightthickness=0)
-        log = tk.Text(
-            self.doctor_log_frame, wrap="word", bg=WHITE, fg=TEXT_DARK,
-            bd=0, highlightthickness=0, font=self.font(12),
-            padx=max(4, int(self.S(8))), pady=max(4, int(self.S(8))),
-        )
-        log_scrollbar = SlimScrollbar(self.doctor_log_frame, command=log.yview, width=max(8, int(self.S(12))))
-        log.configure(yscrollcommand=log_scrollbar.set)
-        log_scrollbar.pack(side="right", fill="y")
-        log.pack(side="left", fill="both", expand=True)
-        messages = self.chat_logs.get(self.selected_patient_id, [])
-        if messages:
-            for sender, message, timestamp in messages:
-                log.insert("end", f"{sender} · {format_chat_time(timestamp)}\n", "sender")
-                log.insert("end", f"{message}\n\n")
-        else:
-            log.insert("end", "No chat history yet for this patient.")
-        log.tag_configure("sender", foreground=INK, font=self.font(11, "bold"))
-        log.configure(state="disabled")
-        self.c.create_window(
-            x, log_y, window=self.doctor_log_frame, anchor="nw",
-            width=max(1, int(width)), height=max(1, int(bottom - log_y)),
-        )

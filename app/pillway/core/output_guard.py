@@ -56,8 +56,3 @@ def check_reply(text, lang="en", allow_short=False):
     return sorted(set(problems))
 
 
-def correction_note(problems):
-    """Short instruction sent back to the AI when we ask it to try again."""
-    return ("Your last reply broke these rules: " + ", ".join(problems) +
-            ". Rewrite it: no medication advice or doses, no definite diagnosis (only 'you may..., because...'), "
-            "never claim to be a human, doctor or pharmacist, and stay on the patient's health.")

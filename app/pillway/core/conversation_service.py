@@ -65,6 +65,16 @@ def last_question(reply):
     return " ".join(paragraphs[-1].split()) if paragraphs else ""
 
 
+def plausible_correction(said, heard_as):
+    """The AI's reading of a voice message, but only if it is a CORRECTION of misheard words, never an
+    expansion: "no" must stay "no", not become "No, I haven't eaten any lentils"."""
+    heard_as = " ".join((heard_as or "").split())
+    said_words, heard_words = len((said or "").split()), len(heard_as.split())
+    if not heard_as or heard_words > max(said_words + 2, said_words * 1.5):
+        return said
+    return heard_as
+
+
 def asks_about(reply, question_id):
     """True if Sarah's question in this reply is really about this check-in item (or we can't tell)."""
     pattern = QUESTION_WORDS.get(question_id)
@@ -729,7 +739,7 @@ class ConversationService:
             return self._scripted_turn(patient_id, text, layer1, message_id, channel, on_update)
 
         # The AI's best reading of a speech-to-text message gets the same word-list safety check.
-        heard = talk.get("heard_as") or text
+        heard = plausible_correction(text, talk.get("heard_as"))
         if heard.strip().lower() != text.strip().lower():
             second = check_message(heard, extra_words=record.get("custom_flag_words", []))
             if second.is_alert and (not layer1.is_alert or (second.tier or 9) < (layer1.tier or 9)):

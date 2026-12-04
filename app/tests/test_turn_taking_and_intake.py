@@ -35,7 +35,8 @@ def call_app(**state):
     base.update(state)
     return SimpleNamespace(call_open=True, call_state=base, call_events=Queue(), call_listener=FakeListener(),
                            lang="en", _background_errors=[], _send_call_text=Mock(), _speak_new_replies=Mock(),
-                           _update_call_widgets=Mock(), _tick_call=Mock(), after=Mock(return_value="job"))
+                           _update_call_widgets=Mock(), _tick_call=Mock(), after=Mock(return_value="job"),
+                           _set_live_words=Mock(), _reveal_add=Mock(), _watch_for_interrupt=Mock())
 
 
 class MicGateTests(unittest.TestCase):
@@ -581,3 +582,53 @@ class NoMadeUpNumbersTests(unittest.TestCase):
         self.assertIn("not written yet", facts["care_plan"])
         record, _ = service.submit_intake("maria", GOOD_FORM)            # 92 kg
         self.assertTrue(service._facts(record)["protein_target_grams_per_day"].startswith("74 to 92"))
+
+
+class InterruptTests(unittest.TestCase):
+    """Talking over Sarah stops her at once; her own echo through the speakers does not."""
+
+    def make(self):
+        state = {"sarah_speaking": True, "sarah_audio": True, "speak_token": 1, "voice_queue": ["more"],
+                 "reveal": {"ids": ["m1"], "words": 3.0, "times": {}}}
+        app = SimpleNamespace(call_state=state, call_listener=FakeListener())
+        app.interrupt_sarah = lambda: PillwayApp.interrupt_sarah(app)
+        return app
+
+    def feed(self, app, levels, start=100.0, step=0.1):
+        from pillway.ui.patient import call_audio
+        for i, level in enumerate(levels):
+            with patch.object(call_audio.time, "monotonic", return_value=start + i * step), \
+                    patch.object(call_audio, "stop_speaking") as stop:
+                PillwayApp._watch_for_interrupt(app, level)
+                if stop.called:
+                    return True
+        return False
+
+    def test_her_own_echo_does_not_stop_her(self):
+        app = self.make()
+        self.assertFalse(self.feed(app, [0.15] * 30))          # steady echo of her voice
+        self.assertTrue(app.call_state["sarah_speaking"])
+
+    def test_patient_talking_over_her_stops_her_instantly(self):
+        app = self.make()
+        stopped = self.feed(app, [0.15] * 6 + [0.6] * 5)
+        self.assertTrue(stopped)
+        state = app.call_state
+        self.assertFalse(state["sarah_speaking"])
+        self.assertEqual(state["voice_queue"], [])
+        self.assertTrue(state["reveal"]["frozen"])            # captions keep only what she said
+        self.assertTrue(app.call_listener.take_preroll)       # their first words are kept
+
+    def test_a_cough_does_not_stop_her(self):
+        app = self.make()
+        self.assertFalse(self.feed(app, [0.15] * 6 + [0.6] * 2 + [0.1] * 10))
+
+
+class LiveWordsTests(unittest.TestCase):
+    def test_unchanged_words_keep_their_fade_timing(self):
+        app = SimpleNamespace(call_state={"partial": "I had", "partial_times": [1.0, 2.0]},
+                              call_caption_lines=lambda: [])
+        PillwayApp._set_live_words(app, "I had lentils")
+        self.assertEqual(app.call_state["partial_times"], [1.0, 2.0])
+        PillwayApp._set_live_words(app, "I ate lentils")
+        self.assertEqual(app.call_state["partial_times"], [1.0])

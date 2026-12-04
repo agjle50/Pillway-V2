@@ -14,7 +14,7 @@ import time
 
 from config import get_settings
 
-from ..theme import BORDER, INK, RED, RED_SOFT, TEXT_DARK, WHITE
+from ..theme import INK, WHITE
 from . import call_art
 
 CALL_BG = "#f0703a"         # plain-shapes fallback (no Pillow)
@@ -92,6 +92,7 @@ class CallMixin:
         caption_top = eq_y + self.S(EQ_MAX / 2 + 52)
         self._draw_captions(cx, caption_top, min(self.S(620), w - self.S(120)), controls_y - self.S(52))
         self._draw_call_controls(cx, controls_y, x1, x2)
+        state["notice_anchor"] = (cx - self.S(118), controls_y - self.S(44), x1)   # just above Mute
 
         self._draw_silence_popup(x2, y1)
         self._update_silence_popup()
@@ -145,92 +146,171 @@ class CallMixin:
             return "Sarah réfléchit…" if fr else "Sarah is thinking…"
         return "Sarah vous écoute" if fr else "Listening"
 
-    # ---- "we can't hear you" card -----------------------------------------------------------
+    # ---- call notice ("We can't hear you"), a small pill just above the Mute button ----------------
 
     def _draw_silence_popup(self, right, top):
+        """Called on every full redraw: the notice is (re)drawn by the next update."""
+        self.call_state["notice_drawn"] = None
+
+    def _call_notice_kind(self, now):
         state = self.call_state
-        width, height = self.S(330), self.S(118)
-        x2, y1 = right - self.S(24), top + self.S(62)
-        x1, y2 = x2 - width, y1 + height
-        tag = "call_popup"
-        self.rrect(x1 + self.S(1), y1 + self.S(3), x2 + self.S(1), y2 + self.S(3), self.S(8), fill="#c9542f",
-                   tags=tag)
-        self.rrect(x1, y1, x2, y2, self.S(8), fill=WHITE, outline=BORDER, tags=tag)
-        r = self.S(17)
-        icx, icy = x1 + self.S(30), y1 + self.S(32)
-        self.circle(self.c, icx - r, icy - r, icx + r, icy + r, fill=RED_SOFT, tags=tag)
-        self.draw_icon("mic", icx, icy, self.S(18), RED, "call_popup", bg=RED_SOFT)
-        self.c.create_line(icx - self.S(8), icy + self.S(8), icx + self.S(8), icy - self.S(8), fill=RED,
-                           width=self.S(2), tags=tag)
-        self.text(x1 + self.S(58), y1 + self.S(28), "", 15, INK, "bold", tag=(tag, "call_popup_title"))
-        self.c.create_text(x1 + self.S(58), y1 + self.S(46), text="", anchor="nw", fill=TEXT_DARK,
-                           width=width - self.S(74), font=self.font(13), tags=(tag, "call_popup_body"))
-        link = "call_popup_link"
-        self.text(x1 + self.S(58), y2 - self.S(18), self.t("call.switch_chat"), 13, RED, "bold",
-                  tag=(tag, link))
-        self.clickable(link, self.switch_call_to_chat)
-        self.c.itemconfigure(tag, state="hidden")
-        state["popup_shown"] = None
+        if state.get("level", 0) > 0.05 or state.get("sarah_speaking") or self.patient_id in self.service.busy:
+            state["last_voice"] = now
+        quiet_for = now - state.setdefault("last_voice", now)
+        if state.get("mic_missing") or state.get("speech_disabled"):
+            return "missing"
+        if quiet_for > SILENCE_SECONDS:
+            return "muted" if state.get("muted") else "silent"
+        return None
 
     def _update_silence_popup(self):
         state = self.call_state
         now = time.monotonic()
-        if state.get("level", 0) > 0.05 or state.get("sarah_speaking") or self.patient_id in self.service.busy:
-            state["last_voice"] = now
-        quiet_for = now - state.setdefault("last_voice", now)
+        kind = self._call_notice_kind(now)
+        if kind != state.get("notice_kind"):          # a new situation: show it (again) for a while
+            state["notice_kind"], state["notice_dismissed"] = kind, False
+            state["notice_until"] = now + get_settings().ui.call_notice_seconds
+        visible = kind if kind and not state.get("notice_dismissed") and now < state["notice_until"] else None
+        if visible == state.get("notice_drawn"):
+            return
+        state["notice_drawn"] = visible
+        self.c.delete("call_popup")
+        if visible and state.get("notice_anchor"):
+            self._draw_call_notice(visible)
+
+    def _dismiss_call_notice(self):
+        self.call_state["notice_dismissed"] = True
+        self.call_state["notice_drawn"] = None
+        self.c.delete("call_popup")
+
+    def _draw_call_notice(self, kind):
         fr = self.lang == "fr"
-        if state.get("mic_missing") or state.get("speech_disabled"):
-            kind = "missing"
-        elif state.get("muted") and quiet_for > SILENCE_SECONDS:
-            kind = "muted"
-        elif quiet_for > SILENCE_SECONDS:
-            kind = "silent"
-        else:
-            kind = None
-        if kind == state.get("popup_shown"):
-            return
-        state["popup_shown"] = kind
-        if kind is None:
-            self.c.itemconfigure("call_popup", state="hidden")
-            return
-        title, body = {
-            "missing": (("Micro introuvable", "Vérifiez que votre micro est branché et autorisé, ou passez au clavardage.")
-                        if fr else ("No microphone found",
-                                    "Check that your mic is plugged in and allowed, or switch to chat.")),
-            "muted": (("Votre micro est coupé", "Touchez Activer le micro pour parler à Sarah.")
-                      if fr else ("You're on mute", "Tap Unmute to talk to Sarah.")),
-            "silent": (("On ne vous entend pas", "Votre micro est peut-être coupé ou ne fonctionne pas.")
-                       if fr else ("We can't hear you", "You may be muted, or your microphone isn't working.")),
-        }[kind]
-        self.c.itemconfigure("call_popup", state="normal")
-        self.c.itemconfigure("call_popup_title", text=title)
-        self.c.itemconfigure("call_popup_body", text=body)
+        text = {"missing": "Micro introuvable" if fr else "No microphone found",
+                "muted": "Votre micro est coupé" if fr else "You're on mute",
+                "silent": "On ne vous entend pas" if fr else "We can't hear you"}[kind]
+        link = None if kind == "muted" else self.t("call.switch_chat")
+        mx, y, left = self.call_state["notice_anchor"]
+        tag, height = "call_popup", self.S(40)
+        label = self.c.create_text(0, -500, text=text, font=self.font(13, "bold"))
+        width = self.c.bbox(label)[2] - self.c.bbox(label)[0]
+        self.c.delete(label)
+        link_w = 0
+        if link:
+            probe = self.c.create_text(0, -500, text=link, font=self.font(13, "bold"))
+            link_w = self.c.bbox(probe)[2] - self.c.bbox(probe)[0] + self.S(18)
+            self.c.delete(probe)
+        total = self.S(16) + width + link_w + self.S(40)
+        x1 = max(left + self.S(16), mx - total / 2)
+        self.rrect(x1, y - height, x1 + total, y, height / 2, fill="#1d1d2b", outline="", tags=tag)
+        self.text(x1 + self.S(16), y - height / 2, text, 13, WHITE, "bold", tag=tag)
+        if link:
+            lx = x1 + self.S(16) + width + self.S(18)
+            self.text(lx, y - height / 2, link, 13, "#ffb199", "bold", tag=(tag, "call_popup_link"))
+            self.clickable("call_popup_link", self.switch_call_to_chat)
+        self.text(x1 + total - self.S(20), y - height / 2, "×", 16, "#b9bac6", "bold", anchor="center",
+                  tag=(tag, "call_popup_x"))
+        self.clickable("call_popup_x", self._dismiss_call_notice)
+        self.c.tag_raise(tag)
 
     # ---- captions and controls ------------------------------------------------------------
 
     def _draw_captions(self, cx, top, width, bottom):
-        """The last two lines of the call, trimmed so they never run into the buttons."""
-        y = top
-        for message in self.call_caption_lines()[-2:]:
-            mine = message["role"] == "patient"
-            colour = "#ffe1d6" if mine else WHITE
-            if message.get("tier") == 1:
-                colour = "#fff3b0"
-            prefix = ("Vous : " if self.lang == "fr" else "You: ") if mine else ""
-            if message.get("tier"):
-                prefix = "⚑ " + prefix
-            # show the AI's corrected reading of what speech recognition heard, when there is one
-            from .chat import shown_text
-            text = " ".join((message.get("heard_as") or shown_text(message, self.lang)).split())
-            room = max(60, int((bottom - y) / self.S(26)) * 62)
-            if len(text) > room:
-                text = text[:room].rsplit(" ", 1)[0] + "…"
-            item = self.c.create_text(cx, y, text=prefix + text, fill=colour, anchor="n", justify="center",
-                                      font=self.font(15 if mine else 18, "bold" if message.get("tier") else "normal"),
-                                      width=width)
-            y = self.c.bbox(item)[3] + self.S(14)
+        """Remember where the captions go; they are redrawn by every tick (they're live)."""
+        self.call_state["caption_box"] = (cx, top, width, bottom)
+        self.call_state["caption_sig"] = None
+        self._update_captions()
+
+    # ---- live captions: words appear one by one, each with a small fade-up ------------------------
+
+    def _caption_items(self):
+        """The (at most) two newest things said: [(who, words, first_seen_times, tier)]."""
+        from .chat import shown_text
+        state = self.call_state
+        lines = self.call_caption_lines()
+        patients = sum(1 for m in lines if m["role"] == "patient")
+        if state.get("partial") and patients > state.get("partial_count", 0):
+            state["partial"] = ""                 # the real message has arrived: the preview is done
+        items = []
+        reveal = state.get("reveal") or {}
+        shown_words = int(reveal.get("words", 0))
+        before = 0                                 # words of the replies being spoken, in order
+        for message in lines:
+            words = shown_text(message, self.lang).split()
+            times = None
+            if message["role"] == "sarah" and message["id"] in reveal.get("ids", ()):
+                count = max(0, min(len(words), shown_words - before))
+                before += len(words)
+                times = reveal.setdefault("times", {}).setdefault(message["id"], [])
+                words = words[:count]
+            items.append(("you" if message["role"] == "patient" else "sarah", words, times, message.get("tier")))
+        if state.get("partial"):
+            items.append(("you", state["partial"].split(), state.setdefault("partial_times", []), None))
+        return [item for item in items if item[1]][-2:]
+
+    def _update_captions(self):
+        state = self.call_state
+        box = state.get("caption_box")
+        if not box:
+            return
+        now = time.monotonic()
+        fade = 0.22 / max(0.25, get_settings().ui.animation_speed) if get_settings().ui.animations else 0
+        items = self._caption_items()
+        for _who, words, times, _tier in items:
+            if times is not None:
+                while len(times) < len(words):
+                    times.append(now)              # when each word first appeared
+        animating = any(times and now - times[-1] < fade for _w, _x, times, _t in items)
+        signature = tuple((who, len(words), words[-1] if words else "") for who, words, _t, _x in items)
+        if signature == state.get("caption_sig") and not animating and not state.get("caption_animating"):
+            return
+        state["caption_sig"], state["caption_animating"] = signature, animating
+        self.c.delete("call_caption")
+        cx, y, width, bottom = box
+        for index, (who, words, times, tier) in enumerate(items):
+            mine = who == "you"
+            colour = "#fff3b0" if tier == 1 else WHITE
+            size = 16 if mine else 19
+            max_lines = 2 if mine else 3
+            y = self._draw_caption_words(cx, y, width, words, times or [], colour, size, max_lines, now, fade,
+                                         "bold" if tier else "normal")
+            y += self.S(12)
             if y > bottom:
                 break
+
+    def _draw_caption_words(self, cx, top, width, words, times, colour, size, max_lines, now, fade, weight):
+        """Centred, word-wrapped words; only the last `max_lines` lines (live subtitles scroll up)."""
+        from tkinter import font as tkfont
+        cache = self.__dict__.setdefault("_caption_fonts", {})
+        spec = self.font(size, weight)
+        if spec not in cache:
+            cache[spec] = tkfont.Font(root=self, font=spec)
+        measure = cache[spec]
+        space, line_h = measure.measure(" "), measure.metrics("linespace") + self.S(3)
+        lines, current, current_w = [], [], 0
+        for index, word in enumerate(words):
+            w = measure.measure(word)
+            if current and current_w + space + w > width:
+                lines.append((current, current_w))
+                current, current_w = [], 0
+            current_w += (space if current else 0) + w
+            current.append((index, word, w))
+        if current:
+            lines.append((current, current_w))
+        lines = lines[-max_lines:]
+        background = "#ec6234"                      # the call screen's orange behind the captions
+        y = top
+        for line, line_w in lines:
+            x = cx - line_w / 2
+            for index, word, w in line:
+                age = now - times[index] if index < len(times) and fade else fade
+                p = 1.0 if not fade else min(1.0, max(0.0, age / fade))
+                p = 1 - (1 - p) ** 3                    # ease out
+                fill = colour if p >= 1 else self._blend_color(background, colour, p)
+                self.c.create_text(x, y + (1 - p) * self.S(6), text=word, fill=fill, anchor="nw",
+                                   font=spec, tags="call_caption")
+                x += w + space
+            y += line_h
+        return y
 
     def _draw_call_controls(self, cx, cy, x1, x2):
         state = self.call_state
@@ -273,9 +353,6 @@ class CallMixin:
                                fill=icon_colour, width=self.S(2.6), capstyle="round", tags=tag)
         self.clickable(tag, action)
 
-    def _draw_no_mic_help(self, x1, x2, y2):
-        """Kept for old callers: the 'no microphone' message is now the corner card."""
-
     def _call_clock(self):
         seconds = int(self.call_elapsed())
         return f"{seconds // 60:02d}:{seconds % 60:02d}"
@@ -287,15 +364,3 @@ class CallMixin:
     def speech_recognition_disabled(self):
         settings = get_settings()
         return settings.call.speech_to_text_engine == "none"
-
-    def _call_meter_status(self):
-        state = self.call_state
-        if state.get("muted"):
-            return "Microphone muted" if self.lang == "en" else "Microphone en sourdine"
-        if not state.get("meter_available"):
-            return "Microphone unavailable" if self.lang == "en" else "Microphone indisponible"
-        level = state.get("level", 0.0)
-        if level <= 0.025:
-            return "No voice detected" if self.lang == "en" else "Aucune voix détectée"
-        return (f"Input detected · {round(level * 100)}%" if self.lang == "en"
-                else f"Entrée détectée · {round(level * 100)}%")
