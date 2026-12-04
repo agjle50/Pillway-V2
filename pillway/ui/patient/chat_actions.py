@@ -134,7 +134,13 @@ class ChatActionsMixin:
             self._read_aloud_busy = False
             self._read_aloud_deaf_until = time.monotonic() + ECHO_TAIL_SECONDS
 
-        speak(text, self.lang, on_done=done,
+        # one voice for read-aloud too (per language), so it never changes between messages
+        voices = self.__dict__.setdefault("_read_aloud_voices", {})
+        if self.lang not in voices:
+            from ...voice import tts
+            usable = tts.usable_voices(self.lang)
+            voices[self.lang] = usable[0] if usable else None
+        speak(text, self.lang, voice=voices[self.lang], on_done=done,
               on_error=lambda message: self._background_errors.append(message))
 
     def voice_typing(self):

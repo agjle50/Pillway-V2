@@ -184,21 +184,11 @@ def _speak_pyttsx3(text, lang, _generation):
 
 def _speak_deepseek(text, lang, generation):
     """DeepSeek's streamed voice: starts as soon as the first audio arrives (see deepseek_voice.py)."""
-    from . import deepseek_voice, natural_voice
+    from . import deepseek_voice
     if not deepseek_voice.available(lang):
         raise RuntimeError("DeepSeek voice not chosen, not available for this language, or no key")
-    try:
-        deepseek_voice.speak(text, should_stop=lambda: generation != _current["generation"],
-                             on_playing=lambda value: _playing(generation, value))
-    except natural_voice.Unfinished as unfinished:
-        debug_log.log("voice", "DeepSeek voice failed part-way: another voice reads the rest")
-        if generation == _current["generation"]:
-            for engine in (_speak_natural_only, _speak_system_clean):
-                try:
-                    engine(unfinished.remaining, lang, generation)
-                    return
-                except Exception:
-                    continue
+    deepseek_voice.speak(text, should_stop=lambda: generation != _current["generation"],
+                         on_playing=lambda value: _playing(generation, value))
 
 
 def _speak_natural_only(text, lang, generation):
@@ -214,15 +204,8 @@ def _speak_natural(text, lang, generation):
     from . import natural_voice
     if not natural_voice.available():
         raise RuntimeError("natural voice not installed or turned off")
-    try:
-        natural_voice.speak(text, lang, should_stop=lambda: generation != _current["generation"],
-                            on_playing=lambda value: _playing(generation, value))
-    except natural_voice.Unfinished as unfinished:
-        # the first sentence was already said: read ONLY the rest, with the computer's voice
-        debug_log.log("voice", "natural voice failed part-way: computer voice reads the rest",
-                      reason=str(unfinished)[:80])
-        if generation == _current["generation"]:
-            _speak_system(natural_voice.speech_text(unfinished.remaining, lang), lang, generation)
+    natural_voice.speak(text, lang, should_stop=lambda: generation != _current["generation"],
+                        on_playing=lambda value: _playing(generation, value))
 
 
 def _speak_system_clean(text, lang, generation):
@@ -232,6 +215,47 @@ def _speak_system_clean(text, lang, generation):
 
 
 ENGINES = (_speak_deepseek, _speak_natural, _speak_system_clean, _speak_pyttsx3)
+VOICES = {"deepseek": _speak_deepseek, "microsoft": _speak_natural, "computer": _speak_system_clean,
+          "pyttsx3": _speak_pyttsx3}
+VOICE_NAMES = {fn: name for name, fn in VOICES.items()}
+
+
+def usable_voices(lang="en"):
+    """Voices that can work on this computer, best first, starting with the one chosen in the config.
+
+    Used ONCE at the start of a call (or the first read-aloud) to pick Sarah's voice. After that the
+    same voice is used every time: Sarah must never change accent or gender part-way through.
+    """
+    from . import deepseek_voice, natural_voice
+    choice = get_settings().call.voice_engine
+    order = {"deepseek": ["deepseek", "microsoft", "computer", "pyttsx3"],
+             "microsoft": ["microsoft", "computer", "pyttsx3"],
+             "computer": ["computer", "pyttsx3"]}.get(choice, ["deepseek", "microsoft", "computer", "pyttsx3"])
+    ok = {"deepseek": lambda: deepseek_voice.available(lang), "microsoft": natural_voice.available,
+          "computer": lambda: system_command("test", lang) is not None, "pyttsx3": _pyttsx3_installed}
+    return [name for name in order if ok[name]()]
+
+
+def _pyttsx3_installed():
+    try:
+        import pyttsx3  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def choose_voice(lang="en", check=None):
+    """Pick Sarah's ONE voice: the first usable voice that really works right now.
+
+    check(name) -> bool can test a voice (the call screen voices a short line with it). Returns the
+    voice name, or "" if none works (then replies are shown as captions only).
+    """
+    for name in usable_voices(lang):
+        if check is None or check(name):
+            debug_log.log("voice", f"voice locked for this call: {name}")
+            return name
+        debug_log.log("voice", f"{name} voice didn't work just now, trying the next one")
+    return ""
 
 
 def stop():
@@ -243,9 +267,16 @@ def stop():
         process.kill()
 
 
-def speak(text, lang="en", on_error=None, on_done=None, on_playing=None):
+LOCKED_ATTEMPTS = 2     # a locked voice gets one retry; it never falls back to a different voice
+
+
+def speak(text, lang="en", on_error=None, on_done=None, on_playing=None, voice=None):
     """Speak in the background (stops anything already speaking).
 
+    voice: a name from VOICES ("deepseek", "microsoft", "computer"). When given, ONLY that voice is
+    used (with one retry), so Sarah never changes accent or gender mid-call. BUG FIX: every reply used
+    to walk the whole fallback list, so one slow DeepSeek reply came out in Microsoft's American voice
+    or the computer's (sometimes male) voice. Without `voice`, the old best-first list is used.
     on_done() is called when speech ends; on_error(message) if nothing could speak.
     on_playing(True/False) is called when sound ACTUALLY starts and stops (for lip-sync).
     Both are called from the background thread: the UI must hand them to its own loop.
@@ -256,18 +287,27 @@ def speak(text, lang="en", on_error=None, on_done=None, on_playing=None):
         if on_playing:
             _on_playing[generation] = on_playing
 
+    engines = [VOICES[voice]] * LOCKED_ATTEMPTS if voice in VOICES else ENGINES
+
     def run():
+        from .natural_voice import Unfinished
         last_error = UNAVAILABLE
+        to_say = text
         try:
-            for engine in ENGINES:
+            for attempt, engine in enumerate(engines):
+                if attempt and generation != _current["generation"]:
+                    return                       # stopped meanwhile: don't retry
                 try:
-                    engine(text, lang, generation)
+                    engine(to_say, lang, generation)
                     debug_log.log("voice", f"spoke with {engine.__name__.replace('_speak_', '')}")
                     return
-                except Exception as error:  # try the next engine
+                except Exception as error:  # try again (same voice if locked) or the next engine
                     last_error = str(error) or UNAVAILABLE
+                    if isinstance(error, Unfinished):
+                        to_say = error.remaining     # part was already said: only say the rest
                     print(f"[read-aloud] {engine.__name__} failed: {type(error).__name__}: {error}")
-                    debug_log.log("voice", f"{engine.__name__} failed, trying the next voice",
+                    debug_log.log("voice", f"{engine.__name__} failed" + (
+                                  ", retrying the SAME voice" if voice else ", trying the next voice"),
                                   error=f"{type(error).__name__}: {error}")
                 finally:
                     _playing(generation, False)

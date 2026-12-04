@@ -357,6 +357,19 @@
     "Type 2 diabetes": "Diabète de type 2",
     "Gestational diabetes": "Diabète gestationnel",
     "High blood pressure": "Hypertension artérielle",
-    "Not sure": "Je ne sais pas"
+    "Not sure": "Je ne sais pas",
+    "Necessary check-in": "Suivi nécessaire",
+    "Time for your check-in with Sarah": "C'est le moment de votre suivi avec Sarah",
+    "About 5 minutes. Sarah will check what changed since your questionnaire, ask a few questions about your health, your goals and your main concerns, then draft your care plan for your pharmacist to review.": "Environ 5 minutes. Sarah vérifiera ce qui a changé depuis votre questionnaire, vous posera quelques questions sur votre santé, vos objectifs et vos principales préoccupations, puis rédigera votre plan de soins pour que votre pharmacien le révise.",
+    "Start check-in": "Commencer le suivi",
+    "Later": "Plus tard",
+    "Urgent? Call 911.": "Urgence? Composez le 911.",
+    "Pillway call": "Appel Pillway",
+    "Restores Maria to a fresh, newly-enrolled state.": "Remet Maria dans un état de nouvelle inscription.",
+    "Sarah's voice is slow right now: her reply is on screen.": "La voix de Sarah est lente en ce moment : sa réponse est à l'écran.",
+    "Sarah is thinking…": "Sarah réfléchit…",
+    "Speaking…": "Sarah parle…",
+    "Listening": "Sarah vous écoute",
+    "Your mic is muted": "Votre micro est coupé"
   }
 }

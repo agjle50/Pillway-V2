@@ -10,7 +10,7 @@ from tests.helpers import use_temp_settings
 
 use_temp_settings()
 
-from pillway.ai.brain import MEMORY_PROMPT, patient_context  # noqa: E402
+from pillway.ai.brain import instructions, patient_context  # noqa: E402
 from pillway.app import PillwayApp  # noqa: E402
 from pillway.core import intake  # noqa: E402
 from pillway.core.conversation_service import ConversationService  # noqa: E402
@@ -166,7 +166,7 @@ class NeverPresumeTests(unittest.TestCase):
         self.assertTrue(record["health_profile"]["areas_to_explore"])
 
     def test_memory_keeps_medical_details_only(self):
-        self.assertIn("Do NOT keep small talk", MEMORY_PROMPT)
+        self.assertIn("Do NOT keep small talk", instructions("memory"))
 
 
 if __name__ == "__main__":
@@ -241,24 +241,21 @@ class VoiceCutOffTests(unittest.TestCase):
         self.assertTrue(finished_playing("stopped", 0, 4000, 7.0))       # stuck: give up
         self.assertFalse(finished_playing("playing", 1000, 4000, 1.0))
 
-    def test_if_the_rest_cant_be_voiced_it_is_still_read_out(self):
+    def test_if_the_rest_cant_be_voiced_the_same_voice_retries_only_the_rest(self):
+        import threading
         from pillway.voice import natural_voice, tts
-        long_text = "First sentence that is long enough to stand alone here. " + "More words follow. " * 30
-        said = []
+        said, done = [], threading.Event()
 
-        def fake_synthesize(chunk, lang):
-            if not chunk.startswith("First"):         # the second part fails (e.g. a network hiccup)
-                raise RuntimeError("voice service hiccup")
-            said.append(chunk)
-            return "first.mp3"
-        with patch.object(natural_voice, "ONE_PIECE", 100), \
-                patch.object(natural_voice, "available", return_value=True), \
-                patch.object(natural_voice, "synthesize", side_effect=fake_synthesize), \
-                patch.object(natural_voice, "play"), \
-                patch.object(tts, "_speak_system", side_effect=lambda text, lang, gen: said.append(text)):
-            tts._speak_natural(long_text, "en", tts._current["generation"])
-        self.assertEqual(len(said), 2)
-        self.assertIn("More words follow", said[1])   # the rest was read, not silently dropped
+        def flaky_microsoft(text, lang, generation):
+            said.append(text)
+            if len(said) == 1:      # the first part plays, then the voice service hiccups
+                raise natural_voice.Unfinished("the rest of the reply", "hiccup")
+        computer = Mock()
+        with patch.dict(tts.VOICES, {"microsoft": flaky_microsoft, "computer": computer}):
+            tts.speak("First part. The rest of the reply", "en", voice="microsoft", on_done=done.set)
+            done.wait(5)
+        self.assertEqual(said, ["First part. The rest of the reply", "the rest of the reply"])
+        computer.assert_not_called()        # never a different voice
 
 
 class FillerTests(unittest.TestCase):
@@ -419,3 +416,136 @@ class AlwaysDraftedTests(unittest.TestCase):
         service.accept_consent("maria")
         service.start_check_in("maria")
         self.assertFalse(service.check_in_ready_for_plan(service.store.load("maria")))
+
+
+class VoiceLockTests(unittest.TestCase):
+    """Priority 1: Sarah's voice must never change accent or gender during a call."""
+
+    def test_ten_calls_with_a_failing_voice_never_switch_to_another_voice(self):
+        import threading
+        from pillway.voice import tts
+        used = []
+
+        def make(name, fail_every=0):
+            calls = {"n": 0}
+
+            def engine(text, lang, generation):
+                calls["n"] += 1
+                used.append(name)
+                if fail_every and calls["n"] % fail_every == 0:
+                    raise RuntimeError("slow voice service")
+            return engine
+        voices = {"deepseek": make("deepseek", fail_every=3), "microsoft": make("microsoft"),
+                  "computer": make("computer"), "pyttsx3": make("pyttsx3")}
+        with patch.dict(tts.VOICES, voices):
+            for _call in range(10):                       # 10 calls x 6 replies, the voice fails now and then
+                for reply in range(6):
+                    done = threading.Event()
+                    tts.speak(f"Reply {reply}.", "en", voice="deepseek", on_done=done.set)
+                    done.wait(5)
+        self.assertEqual(set(used), {"deepseek"})          # not once Microsoft's or the computer's voice
+
+    def test_the_call_locks_one_voice_and_uses_it_for_every_reply(self):
+        app = call_app()
+        app.call_caption_lines = lambda: []
+        with patch("pillway.voice.tts.usable_voices", return_value=["microsoft", "computer"]), \
+                patch("pillway.ui.patient.call_audio.speak") as speak:
+            PillwayApp._speak_on_call(app, "Hello.")
+            speak.call_args.kwargs["on_done"]()
+            PillwayApp._speak_on_call(app, "Second reply.")
+        self.assertEqual([c.kwargs["voice"] for c in speak.call_args_list], ["microsoft", "microsoft"])
+
+    def test_choose_voice_skips_a_voice_that_does_not_work_right_now(self):
+        from pillway.voice import tts
+        with patch("pillway.voice.tts.usable_voices", return_value=["deepseek", "microsoft"]):
+            self.assertEqual(tts.choose_voice("en", check=lambda name: name == "microsoft"), "microsoft")
+
+
+class JudgeFeedbackTests(unittest.TestCase):
+    """Fixes from the judges' and team's feedback (V2)."""
+
+    def setUp(self):
+        use_temp_settings()
+        self.service = ConversationService()
+        self.service.submit_intake("maria", GOOD_FORM)
+        self.service.accept_consent("maria")
+        self.service.start_check_in("maria")
+
+    def test_my_head_hurts_is_not_flagged_at_once_sarah_asks_first(self):
+        record = self.service.handle_message("maria", "my head hurts")
+        self.assertEqual([f for f in record["flags"] if f["status"] == "open"], [])
+        self.assertTrue(record["conversation"].get("symptom_check"))
+        self.assertIn("1 to 10", record["messages"][-1]["text"])
+
+    def test_a_serious_answer_to_the_follow_up_is_flagged(self):
+        self.service.handle_message("maria", "my head hurts")
+        record = self.service.handle_message("maria", "it's 8/10 and getting worse since yesterday")
+        self.assertTrue([f for f in record["flags"] if f["status"] == "open"])
+
+    def test_a_mild_answer_is_only_noted(self):
+        self.service.handle_message("maria", "my head hurts")
+        record = self.service.handle_message("maria", "about a 3, it's a bit better now")
+        self.assertEqual([f for f in record["flags"] if f["status"] == "open"], [])
+        self.assertTrue(any("headache" in u["text"].lower() or "symptom" in u["text"].lower()
+                            for u in record["summary_updates"]))
+
+    def test_saying_it_is_urgent_flags_at_once(self):
+        record = self.service.handle_message("maria", "my head hurts really bad, it's the worst ever")
+        self.assertTrue([f for f in record["flags"] if f["status"] == "open"])
+
+    def test_an_emergency_gets_911_not_a_pharmacist_flag(self):
+        record = self.service.handle_message("maria", "I have chest pain")
+        self.assertIn("911", record["messages"][-1]["text"])
+        self.assertEqual(record["flags"], [])
+        self.assertTrue(record["emergency_log"])
+
+    def test_a_foot_sore_still_reaches_the_pharmacist_at_once(self):
+        record = self.service.handle_message("maria", "I have a sore on my foot that won't heal")
+        self.assertTrue([f for f in record["flags"] if f["tier"] == 1])     # Pillway's brief
+
+    def test_answering_no_to_everything_gets_no_care_plan(self):
+        def all_no(record):
+            record["conversation"]["stage"] = "wrap_up"
+            for qid in ("diet", "feet", "blood_sugar", "activity", "barriers", "concerns", "goal"):
+                record["conversation"]["answers"][qid] = {"value": "no", "text": "no", "time": "now"}
+        self.service.store.update("maria", all_no)
+        record = self.service.make_care_plan("maria")
+        self.assertIsNone(record["care_plan"])
+        self.assertIn("pharmacist to give you a call", record["messages"][-1]["text"])
+        self.assertTrue(any("almost everything" in r["reason"] for r in record["pharmacist_requests"]))
+
+
+class TaskTests(unittest.TestCase):
+    def _plan_for(self, answers, ai_plan=None):
+        from pillway.core import care_plan, tasks
+        use_temp_settings()
+        service = ConversationService()
+        record, _ = service.submit_intake("maria", {**GOOD_FORM, "conditions": ["type2", "hypertension"]})
+        for qid, text in answers.items():
+            record["conversation"]["answers"][qid] = {"value": text, "text": text, "time": "now"}
+        record["care_plan"] = care_plan.build_draft(record, ai_plan or {}, "ai")
+        return tasks.generate(record)
+
+    def test_tasks_follow_what_was_said_not_a_fixed_schedule(self):
+        early = self._plan_for({"blood_pressure": "142/90 at 6 am", "blood_sugar": "6.8 at 6:30 am"})
+        late = self._plan_for({"blood_pressure": "135/85 at 9 pm", "blood_sugar": "7.2 before breakfast"})
+        times = lambda ts, word: next(f"{t['time']} {t['ampm']}" for t in ts if word in t["label_en"])
+        self.assertEqual(times(early, "blood pressure"), "6:00 AM")
+        self.assertEqual(times(late, "blood pressure"), "9:00 PM")
+        self.assertEqual(times(early, "blood sugar"), "6:30 AM")
+        self.assertNotEqual([(t["time"], t["ampm"]) for t in early], [(t["time"], t["ampm"]) for t in late])
+
+    def test_goals_become_tasks_at_the_time_they_name(self):
+        ts = self._plan_for({}, {"smart_goals": [{"en": "Walk 15 minutes after lunch, 5 days a week, for 4 weeks.",
+                                                  "fr": "Marchez."}]})
+        walk = next(t for t in ts if t["label_en"].startswith("Walk 15 minutes"))
+        self.assertEqual((walk["time"], walk["ampm"]), ("1:00", "PM"))
+
+    def test_ai_tasks_are_used_but_never_medication(self):
+        ts = self._plan_for({}, {"tasks": [{"time": "7:15 AM", "label_en": "Stretch for 5 minutes", "label_fr": "Étirez-vous"},
+                                           {"time": "8:00 AM", "label_en": "Take your metformin", "label_fr": "x"},
+                                           {"time": "whenever", "label_en": "Drink water", "label_fr": "x"}]})
+        labels = [t["label_en"] for t in ts]
+        self.assertIn("Stretch for 5 minutes", labels)
+        self.assertFalse(any("metformin" in l.lower() for l in labels))
+        self.assertNotIn("Drink water", labels)                        # no valid time

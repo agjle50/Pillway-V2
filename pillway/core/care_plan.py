@@ -301,6 +301,7 @@ def build_draft(record, ai_plan, source):
         "protein_target": record["profile"].get("protein_target", ""),
         "sections": sections,
         "barriers": ai_plan.get("barrier_plans", []),
+        "ai_tasks": [t for t in ai_plan.get("tasks", []) if isinstance(t, dict)][:6],
         "approved_by": None, "approved_at": None, "change_requests": [],
     }
     audit_log.record("care_plan_drafted", record["id"], source=source, review_required=review,

@@ -37,21 +37,50 @@ FILLERS = {"en": ("One moment, let me think.", "Okay, give me a second.", "Let m
            "fr": ("Un instant, je réfléchis.", "D'accord, une seconde.", "Je regarde ça.")}
 
 
-def prepare_fillers(lang):
-    """Voice the fillers once in the background (cached on disk), so they start instantly later."""
+def voice_works(name, lang):
+    """Can this voice speak RIGHT NOW? Tested by voicing the first filler line (which also caches it)."""
+    from ...voice import deepseek_voice, natural_voice
+    line = FILLERS.get(lang, FILLERS["en"])[0]
+    try:
+        if name == "deepseek":
+            stream = deepseek_voice.prepare(line)
+            return stream is not None and stream.wait_for(deepseek_voice.START_BUFFER, timeout=6) \
+                and not (stream.error and not stream.audio)
+        if name == "microsoft":
+            natural_voice.synthesize_fast(natural_voice.speech_text(line, lang), lang)
+            return True
+        return True     # the computer's own voices are always there once installed
+    except Exception as error:
+        debug_log.log("voice", f"{name} voice test failed", error=f"{type(error).__name__}: {error}")
+        return False
+
+
+def lock_voice(state, lang):
+    """Choose Sarah's ONE voice for this call in the background (BUG FIX: the voice changed mid-call).
+
+    The voice is tested once; the first that works is used for EVERY reply and filler of the call.
+    The fillers are voiced in advance with that same voice, so they play instantly.
+    """
     import threading
+    from ...voice import deepseek_voice, natural_voice, tts
 
     def work():
-        try:
-            from ...voice import deepseek_voice, natural_voice
-            for line in FILLERS.get(lang, FILLERS["en"]):
-                if deepseek_voice.available(lang):
+        name = tts.choose_voice(lang, check=lambda candidate: voice_works(candidate, lang))
+        state.setdefault("voice", name)          # a reply that came first already locked one
+        debug_log.log("call", f"Sarah's voice for this call: {state['voice'] or 'none (captions only)'}")
+        for line in FILLERS.get(lang, FILLERS["en"])[1:]:
+            try:
+                if state["voice"] == "deepseek":
                     deepseek_voice.prepare(line)
-                elif natural_voice.available():
-                    natural_voice.synthesize(natural_voice.speech_text(line, lang), lang)
-        except Exception as error:   # no internet: the computer's voice will say them instead
-            debug_log.log("voice", "fillers not pre-voiced", error=f"{type(error).__name__}: {error}")
+                elif state["voice"] == "microsoft":
+                    natural_voice.synthesize_fast(natural_voice.speech_text(line, lang), lang)
+            except Exception:
+                pass
     threading.Thread(target=work, daemon=True).start()
+
+
+def prepare_fillers(lang):
+    """Kept for older callers: fillers are now voiced by lock_voice() with the call's own voice."""
 
 
 # Seconds the mic stays closed after Sarah stops talking. Windows' recognizer reports sentences
@@ -73,9 +102,14 @@ def mic_should_listen(state, now=None):
 
 
 def echo_tail(app):
+    """Seconds the mic stays closed after Sarah speaks: [call] echo_tail_seconds (doubled for Windows' recognizer)."""
     listener = getattr(app, "call_listener", None)
     engine = getattr(listener, "active_engine", "") if listener else ""
-    return ECHO_TAIL_SECONDS_WINDOWS if engine == "windows" else ECHO_TAIL_SECONDS
+    try:
+        base = float(get_settings().call.echo_tail_seconds)
+    except (AttributeError, TypeError, ValueError):
+        base = ECHO_TAIL_SECONDS
+    return base * 2 if engine == "windows" else base
 
 
 def apply_mic_gate(app):
@@ -129,7 +163,7 @@ class CallAudioMixin:
                       transcribe=transcribe, speaker=self.call_state["speaker_enabled"])
         if meter_available:
             self._start_listener(transcribe=transcribe)
-        prepare_fillers(self.lang)
+        lock_voice(self.call_state, self.lang)
         connect = getattr(self, "_connect_prewarm", None)
         if connect:
             connect()
@@ -234,10 +268,11 @@ class CallAudioMixin:
         def prepare(text, lang):
             if state.get("speaker_enabled") and self.call_open:
                 from ...voice import deepseek_voice, natural_voice
-                if deepseek_voice.available(lang):
+                voice = state.get("voice")               # only ever the call's locked voice
+                if voice == "deepseek":
                     debug_log.log("voice", "voicing the reply early with DeepSeek (while safety checks finish)")
                     deepseek_voice.prepare(text)
-                elif natural_voice.available():
+                elif voice == "microsoft":
                     debug_log.log("voice", "voicing the reply early (while safety checks finish)")
                     natural_voice.prewarm(text, lang)
         service.prepare_voice = prepare
@@ -247,7 +282,8 @@ class CallAudioMixin:
         state = self.call_state
         since = state.get("waiting_since")
         if (not since or state.get("filler_said") or not state.get("speaker_enabled")
-                or state.get("sarah_speaking") or time.monotonic() - since < FILLER_AFTER_SECONDS):
+                or state.get("sarah_speaking") or time.monotonic() - since < getattr(
+                    get_settings().call, "filler_after_seconds", FILLER_AFTER_SECONDS)):
             return
         if self.patient_id not in self.service.busy:
             return
@@ -325,10 +361,19 @@ class CallAudioMixin:
                           mic_back_in=f"{tail}s")
 
         def failed(message):
-            debug_log.log("voice", "ERROR", text=debug_log.snippet(message))
-            self._background_errors.append(message)
+            debug_log.log("voice", "ERROR: this reply is shown as captions only (voice kept, not switched)",
+                          text=debug_log.snippet(message))
+            self._background_errors.append("Sarah's voice is slow right now: her reply is on screen.")
 
-        speak(text, self.lang, on_done=done, on_playing=playing, on_error=failed)
+        if "voice" not in state:      # the background test hasn't finished: lock the best usable voice now
+            from ...voice import tts
+            usable = tts.usable_voices(self.lang)
+            state["voice"] = usable[0] if usable else ""
+            debug_log.log("call", f"Sarah's voice for this call: {state['voice'] or 'none'} (locked before the test ended)")
+        if not state["voice"]:
+            done()
+            return
+        speak(text, self.lang, on_done=done, on_playing=playing, on_error=failed, voice=state["voice"])
 
     def _send_call_text(self, text):
         debug_log.log("call", "sent to Sarah", text=debug_log.snippet(text))

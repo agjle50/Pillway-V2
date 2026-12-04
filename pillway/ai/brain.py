@@ -7,7 +7,6 @@ This file builds the de-identified context; ai/client.py sends it.
 """
 
 import json
-from functools import lru_cache
 from pathlib import Path
 
 from config import get_settings
@@ -19,19 +18,31 @@ from ..core.medical_guidance import CARE_PLAN_REFERENCE, MEDICAL_KEYWORDS
 from .client import OK, AIClient
 from .demo_mode import DemoBrain
 
-PROMPTS = Path(__file__).parent / "prompts"
+# Sarah's instructions are plain text files that anyone on the team can edit (no code):
+# see ai_instructions/README.md. The folder is set by [ai] instructions_folder in pillway_config.toml.
+INSTRUCTION_FILES = {"rules": "sarah_rules.md", "conversation": "conversation.md", "safety": "safety_check.md",
+                     "care_plan": "care_plan.md", "recap": "pharmacist_recap.md", "memory": "memory.md",
+                     "health_profile": "health_profile.md", "translate": "translate.md"}
 
 
-@lru_cache(maxsize=1)
+def instructions_folder():
+    return get_settings().path(get_settings().ai.instructions_folder)
+
+
+def instructions(name):
+    """The text of one instruction file (read fresh, so edits apply the next time the AI is asked)."""
+    return (instructions_folder() / INSTRUCTION_FILES[name]).read_text(encoding="utf-8")
+
+
 def _examples():
-    return "\n\n".join(path.read_text(encoding="utf-8") for path in sorted((PROMPTS / "examples").glob("*.md")))
+    return "\n\n".join(path.read_text(encoding="utf-8") for path in sorted((instructions_folder() / "examples").glob("*.md")))
 
 
 def system_prompt(lang="en"):
     settings = get_settings()
     legacy = "\n".join(f"- {branch['topic']}: {branch['response']}" for branch in MEDICAL_KEYWORDS)
     legacy += "\n" + "\n".join(f"- {label}: {text}" for label, text in CARE_PLAN_REFERENCE)
-    text = (PROMPTS / "system_prompt.md").read_text(encoding="utf-8").format(
+    text = instructions("rules").format(
         assistant=settings.branding.assistant_name, pharmacy=settings.branding.pharmacy_name,
         language="French (Canada)" if lang == "fr" else "English", legacy_guidance=legacy)
     return text + "\n\n# Worked examples\n\n" + _examples()
@@ -42,35 +53,14 @@ def conversation_system_prompt(lang="en"):
     full = system_prompt(lang)
     head = full.split("# Your job in each turn")[0]
     tail = full.split("# Existing Sarah guidance", 1)[1] if "# Existing Sarah guidance" in full else ""
-    job = (PROMPTS / "conversation.md").read_text(encoding="utf-8").replace("{{", "{").replace("}}", "}")
+    job = instructions("conversation").replace("{{", "{").replace("}}", "}")
     return head + job + "\n\n# Existing Sarah guidance" + tail
 
 
-MEMORY_PROMPT = """You keep a compact memory for a pharmacy care assistant. The patient was told that she
-does NOT save everything they say: only the important medical details, shared only with their
-pharmacist and care team. Keep that promise. You get the current memory and the latest exchange.
-Return an updated memory.
-
-Keep ONLY what matters for their care (most important first): health facts and readings with
-dates, new symptoms and how they changed, medicines mentioned, health worries, barriers to their
-care (for example "finds it hard to walk because of knee pain"), health goals, what was already
-covered in the check-in, and open questions for the pharmacist. Do NOT keep small talk or personal
-details that don't affect their care (family news, hobbies, plans, opinions); drop greetings and
-filler. Merge, don't repeat. Never invent anything, and never turn a guess into a fact. Use
-"Patient A" for the patient. At most 200 words, short lines.
-
-Answer ONLY with JSON: {"memory": "the updated memory"}"""
+MEMORY_PROMPT = None   # now in ai_instructions/memory.md (see instructions())
 
 
-PROFILE_PROMPT = """You help a pharmacy care assistant plan her first conversation with a patient.
-You get the patient's intake questionnaire answers, what the pharmacy has on file, and a rule-based
-health profile. Suggest up to 4 EXTRA areas worth gently asking about that the rules missed, each
-with the reason drawn ONLY from the data given. These are hypotheses to check by asking, never
-facts and never a diagnosis. Do not repeat areas already in `areas_to_explore`. Never suggest
-medication changes. If nothing else is worth asking about, return an empty list.
-
-Answer ONLY with JSON: {"areas": [{"area": "short name", "why": "reason from the data",
-"ask_about": "what to gently ask"}]}"""
+PROFILE_PROMPT = None  # now in ai_instructions/health_profile.md
 
 
 def patient_context(record, limit=8):
@@ -121,6 +111,7 @@ def patient_context(record, limit=8):
         "memory": (record.get("memory") or {}).get("text", ""),
         "previous_interaction": previous_interaction,
         "health_profile": intake.for_ai(record),
+        "reply_language": "French (Canada)" if record.get("language") == "fr" else "English",
     }
 
 
@@ -150,7 +141,9 @@ class Brain:
         context.update(channel=channel, checklist=checklist, facts=facts)
         payload = json.dumps(context, ensure_ascii=False, indent=1)
         user = (f"<patient_data>\n{payload}\n</patient_data>\n\n"
-                f"TASK: Reply to the patient's latest message as {get_settings().branding.assistant_name}.\n\n"
+                f"TASK: Reply to the patient's latest message as {get_settings().branding.assistant_name}, "
+                f"in {'Canadian FRENCH' if record.get('language') == 'fr' else 'English'} only (even if earlier "
+                f"messages were in another language).\n\n"
                 f"<patient_message>\n{redact_text(text, record['profile'])}\n</patient_message>")
         job = "call" if channel == "call" else "chat"
         data, status = self.client.complete(job, conversation_system_prompt(record["language"]), user, "converse",
@@ -167,7 +160,7 @@ class Brain:
         current = (record.get("memory") or {}).get("text", "") or "(empty: first conversation)"
         lines = "\n".join(f"{who}: {redact_text(said, record['profile'])}" for who, said in exchange)
         user = f"<current_memory>\n{current}\n</current_memory>\n\n<latest_exchange>\n{lines}\n</latest_exchange>"
-        data, status = self.client.complete("memory", MEMORY_PROMPT, user, "memory", profile=record["profile"])
+        data, status = self.client.complete("memory", instructions("memory"), user, "memory", profile=record["profile"])
         return data["memory"] if status == OK else None
 
     def suggest_health_areas(self, record):
@@ -180,13 +173,28 @@ class Brain:
                                        "medications": [m.get("name") for m in record.get("medications", [])]},
                    "health_profile": intake.for_ai(record)}
         user = f"<patient_data>\n{json.dumps(context, ensure_ascii=False, indent=1)}\n</patient_data>"
-        data, status = self.client.complete("memory", PROFILE_PROMPT, user, "health_profile",
+        data, status = self.client.complete("memory", instructions("health_profile"), user, "health_profile",
                                             profile=record["profile"])
         if status != OK:
             debug_log.log("profile", "AI suggestions unavailable: using the rules only")
             return None
         debug_log.log("profile", "AI suggested areas", areas=[a["area"] for a in data["areas"]])
         return data["areas"]
+
+    def translate_messages(self, items, lang):
+        """Translate Sarah's earlier messages when the patient switches language.
+
+        items: [{"id", "text", "quick": [...]}]. Returns {id: {"text", "quick"}} or None (no AI).
+        """
+        if not self.live or not items:
+            return None
+        target = "Canadian French" if lang == "fr" else "English"
+        system = instructions("translate").replace("{target}", target)
+        user = json.dumps({"messages": items}, ensure_ascii=False)
+        data, status = self.client.complete("memory", system, user, "translate")
+        if status != OK:
+            return None
+        return {t["id"]: {"text": t["text"], "quick": t.get("quick") or []} for t in data["translations"]}
 
     def flag_check(self, record, text, layer1):
         if not get_settings().ai.ai_safety_layer_enabled:
@@ -199,7 +207,7 @@ class Brain:
                 f"top number below {safety.bp_systolic_low} with dizziness; lower readings are not a concern.\n"
                 f"- Blood sugar (mmol/L): urgent below {safety.blood_sugar_low} with symptoms or at "
                 f"{safety.blood_sugar_very_high} or higher; watch above {safety.blood_sugar_high}.")
-            system = (PROMPTS / "flag_check.md").read_text(encoding="utf-8").replace("{thresholds}", thresholds)
+            system = instructions("safety").replace("{thresholds}", thresholds)
             data, status = self._ask("flag", system, record, "Check the latest patient message for safety.", text, "flag")
             if status == OK:
                 return data, "ok"
@@ -225,7 +233,7 @@ class Brain:
                       "recommended_by_rules": recs,
                       "allowed_recommendations": {i["id"]: i["when"] for i in load("care_plan_template")["recommendations"]},
                       "readiness": (record.get("care_plan") or {}).get("readiness", "not set")}
-            system = (PROMPTS / "care_plan.md").read_text(encoding="utf-8")
+            system = instructions("care_plan")
             task = "Fill in the care plan. plan_so_far: " + json.dumps(so_far, ensure_ascii=False)
             data, status = self._ask("care_plan", system, record, task, "(no new message)", "care_plan")
             if status == OK:
@@ -238,7 +246,7 @@ class Brain:
 
     def recap(self, record):
         if self.live:
-            system = (PROMPTS / "summary.md").read_text(encoding="utf-8")
+            system = instructions("recap")
             data, status = self._ask("summary", system, record, "Write the 3-line recap.", "(no new message)", "summary")
             if status == OK:
                 return [restore_name(line, record["profile"]) for line in data["recap"]], "ai"

@@ -31,6 +31,9 @@ SCHEMAS = {
     "health_profile": {
         "areas": (list, True, ("area", "why", "ask_about")),
     },
+    "translate": {
+        "translations": (list, True, None),
+    },
     "memory": {
         "memory": (str, True, None),
     },
@@ -39,11 +42,14 @@ SCHEMAS = {
         "tier": ((int, type(None)), False, None),
         "reason": (str, False, None),
         "ask_next": (str, False, None),
+        "emergency": (bool, False, None),
+        "topic": (str, False, None),
     },
     "care_plan": {
         "smart_goals": (list, False, ("en", "fr")),
         "values": (list, False, ("id", "value", "reason")),
         "recommendations": (list, False, None),
+        "tasks": (list, False, ("time", "label_en", "label_fr")),
         "barrier_plans": (list, False, ("barrier_en", "plan_en", "barrier_fr", "plan_fr")),
     },
     "summary": {
@@ -102,6 +108,11 @@ def validate(data, schema_name):
         clean["reply"] = clean["reply"].strip()[:1500]
         clean["heard_as"] = clean.get("heard_as", "").strip()[:600]
         clean["answered"] = [a for a in clean.get("answered", []) if a["id"].strip()][:6]
+    if schema_name == "translate":
+        clean["translations"] = [
+            {"id": str(t.get("id", ""))[:40], "text": str(t.get("text", "")).strip()[:2000],
+             "quick": [str(q)[:80] for q in (t.get("quick") or []) if isinstance(q, str)][:6]}
+            for t in clean["translations"] if isinstance(t, dict) and t.get("id") and t.get("text")][:60]
     if schema_name == "memory":
         clean["memory"] = clean["memory"].strip()[:2000]
     if schema_name == "care_plan":

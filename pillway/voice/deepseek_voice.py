@@ -48,6 +48,9 @@ def available(lang="en"):
         return False
     if settings.ai.demo_mode or not settings.api_key or settings.api_key.startswith("AIza"):
         return False
+    is_deepseek = settings.ai.provider == "deepseek" or "deepseek.com" in (settings.ai.base_url or "")
+    if not is_deepseek:          # the key belongs to another AI service: DeepSeek's voice can't use it
+        return False
     try:
         import sounddevice  # noqa: F401
     except (ImportError, OSError):

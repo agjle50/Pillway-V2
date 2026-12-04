@@ -113,6 +113,11 @@ class HeaderMixin:
         self.lang = lang
         if self.role == "patient":
             self.service.set_language(self.patient_id, lang)
+            if self.service.brain.live:      # translate the chat so far, in the background
+                patient_id = self.patient_id
+                self.flash("Traduction de la conversation…" if lang == "fr" else "Translating the chat…")
+                self.run_in_background(lambda: self.service.translate_history(patient_id, lang),
+                                       "The chat couldn't be translated just now.")
         self.render()
 
     def talk_to_pharmacist(self):

@@ -25,7 +25,7 @@ from ..storage import audit_log
 from ..storage.patient_store import PatientStore, new_id, now_iso
 from . import answer_parsing as parse
 from . import care_plan as care_plan_logic
-from . import flagging, intake, reply_builder, tasks
+from . import flag_policy, flagging, intake, reply_builder, tasks
 from .content import advice
 from .conversation_flow import (ANSWER_HANDLERS, _generic_answer, empty_plan, go_back, plan_turn, question_fits,
                                 protein_targets, question_list, question_payload)
@@ -122,6 +122,30 @@ class ConversationService:
 
     def set_language(self, patient_id, lang):
         return self.store.update(patient_id, lambda r: r.update(language=lang))
+
+    def translate_history(self, patient_id, lang, limit=40):
+        """Translate Sarah's recent messages (and their quick replies) into `lang` (BUG FIX: after
+        switching to French the chat stayed in English). The original text is kept; the translation
+        is stored as text_fr / quick_fr (or _en) and shown instead. Returns how many were translated."""
+        from .. import debug_log
+        record = self.store.load(patient_id)
+        todo = [m for m in record["messages"][-limit:] if m["role"] == "sarah"
+                and m.get("lang", "en") != lang and not m.get(f"text_{lang}")]
+        if not todo:
+            return 0
+        done = {}
+        for start in range(0, len(todo), 12):            # small batches: quick, and nothing gets cut off
+            batch = [{"id": m["id"], "text": m["text"], "quick": m.get("quick", [])} for m in todo[start:start + 12]]
+            done.update(self.brain.translate_messages(batch, lang) or {})
+
+        def save(record):
+            for message in record["messages"]:
+                if message["id"] in done:
+                    message[f"text_{lang}"] = done[message["id"]]["text"]
+                    message[f"quick_{lang}"] = done[message["id"]]["quick"]
+        self.store.update(patient_id, save)
+        debug_log.log("chat", f"translated {len(done)} of {len(todo)} messages to {lang}")
+        return len(done)
 
     def request_pharmacist(self, patient_id, reason="Patient pressed 'Talk to a pharmacist'"):
         def change(record):
@@ -299,8 +323,11 @@ class ConversationService:
     def _handle(self, patient_id, text, channel, on_update, started):
         record = self.store.load(patient_id)
         layer1 = check_message(text, extra_words=record.get("custom_flag_words", []))
-        quick_decision = flagging.decide(layer1, None, "pending") if layer1.is_alert else None
+        # emergency (call 911) | flag_now | follow_up (ask how bad first) | None. See core/flag_policy.py
+        policy = flag_policy.classify(layer1, text)
+        quick_decision = flagging.decide(layer1, None, "pending") if layer1.is_alert and policy == "flag_now" else None
         message_id = new_id("msg")
+        follow_up = {}
 
         def save_patient(record):
             message = {"id": message_id, "role": "patient", "text": text, "time": now_iso(), "channel": channel,
@@ -311,10 +338,24 @@ class ConversationService:
                 quick_decision["ai_status"] = "pending"
                 flag = flagging.apply_flag(record, message, quick_decision, layer1, None, source=channel)
                 message.update(tier=flag["tier"], flag_id=flag["id"])
+            if policy not in ("emergency", "flag_now"):
+                follow_up["result"] = self._resolve_symptom_check(record, text, channel)
+                if follow_up["result"]:
+                    record["conversation"]["symptom_result"] = (
+                        "serious: it was sent to the pharmacist now; say so briefly" if follow_up["result"] == "sent"
+                        else "sounds mild: noted for the pharmacist, NOT sent as an alert; tell them to say if it "
+                             "gets worse, and to call 911 if they feel very unwell")
+            if policy == "follow_up" and not record["conversation"].get("symptom_check"):
+                record["conversation"]["symptom_check"] = {
+                    "message_id": message_id, "topic": flagging._primary_topic(layer1, None),
+                    "time": now_iso(), "asked": False}
+                follow_up["started"] = True
         record = self.store.update(patient_id, save_patient)
         on_update()
 
-        if layer1.tier == 1:  # urgent always wins, even inside an injection attempt
+        if policy == "emergency":           # call 911: a pharmacist flag would be too slow to help
+            return self._emergency_turn(patient_id, text, layer1, message_id, channel)
+        if layer1.tier == 1 and policy == "flag_now":  # urgent always wins, even inside an injection attempt
             return self._urgent_turn(patient_id, text, layer1, message_id, quick_decision, channel, on_update)
         # Medication questions: with the live AI, Sarah first gives safe GENERAL information and then
         # hands off (the pharmacist request is always created, and the output guard still blocks any
@@ -324,6 +365,74 @@ class ConversationService:
                                                 and not self._natural_mode(record)):
             return self._handoff_turn(patient_id, text, message_id, channel, injection=parse.is_injection_attempt(text))
         return self._normal_turn(patient_id, text, layer1, message_id, channel, on_update)
+
+    # ---- symptoms: ask first, flag only if it's serious (core/flag_policy.py) -------
+
+    def _resolve_symptom_check(self, record, text, channel):
+        """The patient answered Sarah's follow-up about a symptom: flag it, or just note it.
+
+        Returns "sent" (flagged to the pharmacist), "mild" (noted, no alert) or None (nothing pending).
+        """
+        convo = record["conversation"]
+        check = convo.get("symptom_check")
+        if not check or not check.get("asked"):
+            return None
+        convo.pop("symptom_check")
+        original = next((m for m in record["messages"] if m["id"] == check["message_id"]), None)
+        if original is None:
+            return None
+        if flag_policy.serious_answer(text) or flag_policy.stated_urgent(text):
+            layer1 = check_message(original["text"], extra_words=record.get("custom_flag_words", []))
+            decision = flagging.decide(layer1, None, "pending")
+            decision.update(final_tier=2, colour="amber", ai_status="pending",
+                            reason=f"Followed up on {check['topic']}: the patient's answer sounds serious.")
+            flag = flagging.apply_flag(record, original, decision, layer1, check.get("layer2"), source=channel)
+            flag.setdefault("details", []).append({"text": text, "time": now_iso()})
+            original.update(tier=flag["tier"], flag_id=flag["id"])
+            return "sent"
+        record["summary_updates"].append({"time": now_iso(), "type": "symptom",
+                                          "text": f"Symptom: {check['topic']} (asked how bad: \"{text[:90]}\"; no alert)"})
+        return "mild"
+
+    @staticmethod
+    def _gate(decision, layer1, layer2, text):
+        """Only flag at once what the policy allows; anything else waits for Sarah's follow-up question.
+
+        Returns (decision, gated). The AI can still flag at once when IT judges the message urgent
+        (tier 1, e.g. "my toe turned black"), but not for a mild symptom (BUG FIX: a headache was
+        flagged straight away).
+        """
+        if not decision["final_tier"]:
+            return decision, False
+        ai_tier = layer2.get("tier") if layer2 and layer2.get("is_concern") else None
+        policy = flag_policy.classify(layer1, text)
+        if policy == "flag_now" or (ai_tier == 1 and policy is None):   # the word list saw nothing: trust the AI
+            return decision, False
+        return dict(decision, final_tier=None, colour=None), True
+
+    @staticmethod
+    def _start_symptom_check(record, message_id, layer2):
+        convo = record["conversation"]
+        if convo.get("symptom_check") and convo["symptom_check"]["message_id"] != message_id:
+            return
+        topic = (layer2 or {}).get("topic") or (layer2 or {}).get("reason") or "a symptom"
+        convo.setdefault("symptom_check", {"message_id": message_id, "topic": topic[:60], "time": now_iso(),
+                                           "asked": False})
+        convo["symptom_check"]["layer2"] = layer2
+
+    def _emergency_turn(self, patient_id, text, layer1, message_id, channel):
+        """Possible emergency: tell the patient to call 911 at once. Written in the log, not flagged."""
+        topic = flag_policy.emergency_topic(layer1)
+
+        def change(record):
+            record.setdefault("emergency_log", []).append({"time": now_iso(), "message_id": message_id,
+                                                           "topic": topic, "text": text[:200]})
+            for message in record["messages"]:
+                if message["id"] == message_id:
+                    message["emergency"] = topic
+            self._add_sarah(record, advice("emergency", record["language"]), source="code", channel=channel)
+        audit_log.record("emergency_advice", patient_id, topic=topic, message_id=message_id)
+        return self.store.update(patient_id, change)
 
     # ---- the three kinds of turn ------------------------------------------------
 
@@ -409,6 +518,15 @@ class ConversationService:
                 "questionnaire_done": done,
                 "priority_from_intake": intake.priority_questions(record),
                 "last_asked": convo.get("last_asking"),
+                # a symptom to ask about BEFORE it may go to the pharmacist (see flag_policy.py)
+                "symptom_follow_up": ({"topic": convo["symptom_check"]["topic"],
+                                       "what_they_said": next((m["text"] for m in record["messages"]
+                                                               if m["id"] == convo["symptom_check"]["message_id"]), ""),
+                                       "ask_about": "how bad (1 to 10), since when, better or worse, and any other "
+                                                    "worrying signs that go with it"}
+                                      if convo.get("symptom_check") and not convo["symptom_check"].get("asked")
+                                      else None),
+                "symptom_follow_up_result": convo.get("symptom_result"),
                 # problems already sent to the pharmacist WITH details: never ask about them again
                 "already_flagged": [f.get("topic", "") for f in record.get("flags", [])
                                     if f.get("details") and f.get("status") != "resolved"],
@@ -503,7 +621,9 @@ class ConversationService:
             second = check_message(heard, extra_words=record.get("custom_flag_words", []))
             if second.is_alert and (not layer1.is_alert or (second.tier or 9) < (layer1.tier or 9)):
                 layer1 = second
-                if layer1.tier == 1:
+                if flag_policy.classify(layer1, heard) == "emergency":
+                    return self._emergency_turn(patient_id, heard, layer1, message_id, channel)
+                if layer1.tier == 1 and flag_policy.classify(layer1, heard) == "flag_now":
                     quick = flagging.decide(layer1, None, "pending")
 
                     def flag_now(record):
@@ -515,7 +635,9 @@ class ConversationService:
                             message.update(tier=flag["tier"], flag_id=flag["id"])
                     self.store.update(patient_id, flag_now)
                     return self._urgent_turn(patient_id, heard, layer1, message_id, quick, channel, on_update)
-        decision = flagging.decide(layer1, layer2, flag_status)
+        if layer2 and layer2.get("emergency"):      # the AI recognised a possible emergency: 911 at once
+            return self._emergency_turn(patient_id, heard, layer1, message_id, channel)
+        decision, gated = self._gate(flagging.decide(layer1, layer2, flag_status), layer1, layer2, heard)
         wants_care_plan = [False]
 
         def change(record):
@@ -523,6 +645,8 @@ class ConversationService:
             message = next(m for m in record["messages"] if m["id"] == message_id)
             if heard != text:
                 message["heard_as"] = heard
+            if gated:
+                self._start_symptom_check(record, message_id, layer2)
             flag = None
             if decision["final_tier"]:
                 if message.get("flag_id"):
@@ -618,6 +742,12 @@ class ConversationService:
                            "statement": advice("possible_issue", lang, issue=i["issue"], reason=i["reason"])}
                           for i in talk.get("possible_issues", [])[:2]]
             self._save_issues(record, statements, message_id)
+            check = convo.get("symptom_check")
+            if check and not check.get("asked"):
+                if "?" not in reply:              # make sure the follow-up really gets asked
+                    reply += "\n\n" + advice("symptom_followup_ask", lang)
+                check["asked"] = True
+            convo.pop("symptom_result", None)
             asking = talk.get("asking")
             convo["last_asking"] = asking if asking in known and asking not in convo["answers"] else None
             index = next((n for n, q in enumerate(questions) if q["id"] == asking), None)
@@ -677,12 +807,16 @@ class ConversationService:
             reply_job = pool.submit(self.brain.reply, record, plan, text, task, layer1)
             layer2, flag_status = flag_job.result()
             ai_result, source = reply_job.result()
-        decision = flagging.decide(layer1, layer2, flag_status)
+        if layer2 and layer2.get("emergency"):
+            return self._emergency_turn(patient_id, text, layer1, message_id, channel)
+        decision, gated = self._gate(flagging.decide(layer1, layer2, flag_status), layer1, layer2, text)
 
         def change(record):
             plan = plan_turn(record, text)
             self._merge_ai_updates(plan, ai_result)
             message = next(m for m in record["messages"] if m["id"] == message_id)
+            if gated:
+                self._start_symptom_check(record, message_id, layer2)
             flag = None
             if decision["final_tier"]:
                 if message.get("flag_id"):
@@ -701,6 +835,10 @@ class ConversationService:
             else:
                 reply, statements, problems = reply_builder.build(record, plan, ai_result, decision if flag else None,
                                                                   ask_specifics)
+            result = record["conversation"].pop("symptom_result", None)
+            if result:   # the answer to Sarah's "how bad is it?": say what happened, then carry on
+                key = "symptom_sent" if result.startswith("serious") else "symptom_mild"
+                reply = advice(key, record["language"]) + "\n\n" + reply
             if problems:
                 audit_log.record("output_guard_blocked", record["id"], problems=problems, source=source)
                 record["pharmacist_requests"].append({"id": new_id("req"), "time": now_iso(), "status": "open",
@@ -708,11 +846,19 @@ class ConversationService:
             if ai_result.get("medication_question") or plan.get("handoff"):
                 record["pharmacist_requests"].append({"id": new_id("req"), "time": now_iso(), "status": "open",
                                                       "reason": plan.get("handoff") or "Medication question: " + text[:140]})
+            for match in plan.get("side_effects", []):    # "I've let your pharmacist know": make it true
+                record["pharmacist_requests"].append({"id": new_id("req"), "time": now_iso(), "status": "open",
+                                                      "reason": f"Possible side effect: {match['symptom']} "
+                                                                f"({match['medication']})"})
             self._remember_answer(record, plan, text)
             self._apply_summary_updates(record, plan)
             self._save_issues(record, statements, message_id)
             record["conversation"]["stage"] = plan["stage_after"]
             question = None if ask_specifics else plan.get("next_question")
+            check = record["conversation"].get("symptom_check")
+            if gated and check and not check.get("asked"):
+                reply += "\n\n" + advice("symptom_followup_ask", record["language"])
+                check["asked"], question = True, None
             self._add_sarah(record, reply, quick=(question or {}).get("quick"), progress=(question or {}).get("progress", ""),
                             source=source, tier=decision["final_tier"], channel=channel)
             wants_care_plan[0] = plan.get("generate_care_plan", False)
@@ -751,7 +897,37 @@ class ConversationService:
 
     # ---- care plan ----------------------------------------------------------------
 
+    @staticmethod
+    def too_little_to_plan(record):
+        """True when the patient answered (almost) everything with a bare "no", and gave no goal or concern.
+
+        Then no care plan is written (BUG FIX: answering "no" to everything still produced a medical
+        summary built on guesses); the pharmacist is asked to call instead.
+        """
+        answers = record["conversation"]["answers"]
+        bare = re.compile(r"^\s*(?:no+|nope|nah|non|none|nothing|n/?a|skip|pass|i don'?t know|idk|not really|"
+                          r"rien|aucun(?:e)?|je ne sais pas)\W*$", re.I)
+        said = [str(a.get("text") or a.get("value") or "") for a in answers.values()]
+        if len(said) < 4:
+            return False
+        empty = sum(1 for text in said if bare.match(text) or not text.strip())
+        meaningful_goal = any(qid in answers and not bare.match(str(answers[qid].get("text") or answers[qid].get("value") or ""))
+                              for qid in ("goal", "concerns"))
+        return empty / len(said) >= 0.75 and not meaningful_goal
+
     def make_care_plan(self, patient_id, channel="chat"):
+        record = self.store.load(patient_id)
+        if self.too_little_to_plan(record):
+            from .. import debug_log
+            debug_log.log("careplan", "too little information for a care plan: pharmacist asked to call instead")
+
+            def instead(record):
+                record["conversation"]["stage"] = "done"
+                record["pharmacist_requests"].append({"id": new_id("req"), "time": now_iso(), "status": "open",
+                                                      "reason": "Check-in done, but the patient answered almost "
+                                                                "everything with 'no': please call before a care plan."})
+                self._add_sarah(record, advice("plan_not_enough", record["language"]), source="code", channel=channel)
+            return self.store.update(patient_id, instead)
         self.busy.add(patient_id)
         try:
             try:

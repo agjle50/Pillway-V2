@@ -140,3 +140,35 @@ class GuidelineRangeTests(unittest.TestCase):
         request = AIClient().build_request("care_plan", "s", "u")
         self.assertGreater(request["max_output_tokens"], settings.ai.max_tokens)
         self.assertGreaterEqual(request["timeout_seconds"], 60)
+
+
+class AnyAIServiceTests(unittest.TestCase):
+    """provider = "openai_compatible": any service that speaks the OpenAI API format."""
+
+    def test_a_local_service_needs_no_key_and_gets_no_deepseek_only_fields(self):
+        settings = use_temp_settings(demo_mode=False)
+        settings.api_key = ""
+        settings.ai.provider, settings.ai.base_url = "openai_compatible", "http://localhost:11434/v1"
+        settings.ai.chat_model = "llama3.1"
+        client = AIClient()
+        self.assertTrue(client.available)
+        self.assertEqual(client.build_request("chat", "s", "u")["model"], "llama3.1")   # names used as written
+        sent = {}
+
+        def fake_urlopen(request, timeout, context):
+            sent.update(url=request.full_url, auth=request.get_header("Authorization"), body=json.loads(request.data))
+            return answer('{"reply": "Hi"}')
+        with patch("urllib.request.urlopen", fake_urlopen):
+            client._sdk.models.generate_content(model="llama3.1", contents="hi",
+                                                config={"system_instruction": "Answer with JSON",
+                                                        "response_mime_type": "application/json"})
+        self.assertEqual(sent["url"], "http://localhost:11434/v1/chat/completions")
+        self.assertIsNone(sent["auth"])
+        self.assertNotIn("thinking", sent["body"])          # DeepSeek-only switch left out
+
+    def test_without_an_address_it_explains_what_to_set(self):
+        settings = use_temp_settings(demo_mode=False)
+        settings.api_key, settings.ai.provider, settings.ai.base_url = "key-12345678", "openai_compatible", ""
+        client = AIClient()
+        self.assertFalse(client.available)
+        self.assertIn("base_url", client.unavailable_reason)
