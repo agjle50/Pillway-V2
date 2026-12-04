@@ -400,6 +400,9 @@ check_in_messages_file = "data/check_in_messages.json"
 # true = coming back (call or chat) in the middle of the check-in carries on at the next question.
 # false = it is treated as finished and Sarah offers a recap or a new topic instead.
 resume_unfinished_check_in = true
+# true = coming back after a conversation, Sarah says ONE short "welcome back" (wording in
+# data/advice.json). She says it only once until the patient replies, however often the chat opens.
+welcome_back_message = true
 
 
 # -----------------------------------------------------------------------------

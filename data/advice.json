@@ -12,8 +12,16 @@
     "fr": "Bonjour {first_name}, je suis {assistant}, l'assistante automatisée de {pharmacy}."
   },
   "welcome_back_resume": {
-    "en": "Hi {first_name}, welcome back! Let's pick up your check-in where we left off.",
-    "fr": "Bonjour {first_name}, contente de vous retrouver! On reprend votre suivi là où on s'était laissées."
+    "en": "Welcome back, {first_name}! Let's pick up where we left off.",
+    "fr": "Bonjour {first_name}, contente de vous revoir! On reprend là où on était."
+  },
+  "welcome_back": {
+    "en": "Welcome back, {first_name}! Want a quick recap, or something new?",
+    "fr": "Bonjour {first_name}, contente de vous revoir! Un petit résumé, ou un nouveau sujet?"
+  },
+  "welcome_back_topic": {
+    "en": "Welcome back, {first_name}! Want to follow up on {topic}, or something new?",
+    "fr": "Bonjour {first_name}, contente de vous revoir! On fait le suivi de {topic}, ou un nouveau sujet?"
   },
   "changes_none": {
     "en": "Thanks for confirming. Let's do a few quick questions, one at a time.",

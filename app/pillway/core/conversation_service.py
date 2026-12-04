@@ -16,7 +16,6 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from datetime import datetime
 
 from config import get_settings
 
@@ -220,17 +219,22 @@ class ConversationService:
                 for key in ("symptom_check", "symptom_resume", "symptom_result", "pending_flag_followup"):
                     record["conversation"].pop(key, None)
             channel = "call" if kind.upper() == "CALL" else "chat"
+            # on a call she always says hello (silence on a phone call is odd); in the chat only once
+            welcome = getattr(get_settings().check_ins, "welcome_back_message", True) and \
+                (channel == "call" or not self._already_welcomed(record))
             if (record["consent"]["accepted"] and previous and self._check_in_unfinished(record)
                     and getattr(get_settings().check_ins, "resume_unfinished_check_in", True)):
+                if not welcome:
+                    return   # already welcomed: her question is still on screen, nothing new to say
                 # BUG FIX: a new call (or chat) in the middle of the check-in used to mark it "done",
                 # so the 12 questions and the care plan were dropped and Sarah jumped to a monthly
                 # follow-up topic out of nowhere. Now she picks up at the next unanswered question.
                 self._resume_check_in(record, channel)
             elif record["consent"]["accepted"] and previous:
                 record["conversation"]["stage"] = "done"
-                if not record["conversation"].get("pending_flag_followup"):
+                if welcome and not record["conversation"].get("pending_flag_followup"):
                     self._add_sarah(record, self._returning_greeting(record, previous), source="code",
-                                    channel=channel)
+                                    channel=channel, kind="welcome_back")
         self.store.update(patient_id, change)
         return session["id"]
 
@@ -269,7 +273,7 @@ class ConversationService:
         if convo["stage"] in ("changes", "changes_detail"):
             intro = load_questions_intro()
             self._add_sarah(record, hello + "\n\n" + intro[f"changes_{lang}"],
-                            quick=intro[f"changes_quick_{lang}"], source="code", channel=channel)
+                            quick=intro[f"changes_quick_{lang}"], source="code", channel=channel, kind="welcome_back")
             return
         questions = question_list(record)
         remaining = [n for n, q in enumerate(questions) if q["id"] not in convo["answers"]]
@@ -277,12 +281,12 @@ class ConversationService:
             payload = question_payload(record, remaining[0], lang)
             convo["stage"], convo["question_index"], convo["last_asking"] = "questions", remaining[0], payload["id"]
             self._add_sarah(record, hello + "\n\n" + payload["text"], quick=payload["quick"],
-                            progress=payload["progress"], source="code", channel=channel)
+                            progress=payload["progress"], source="code", channel=channel, kind="welcome_back")
             return
         intro = load_questions_intro()
         convo["stage"], convo["wrap_up_asked"] = "wrap_up", True
         self._add_sarah(record, hello + "\n\n" + intro[f"wrap_up_{lang}"], quick=intro[f"wrap_up_quick_{lang}"],
-                        source="code", channel=channel)
+                        source="code", channel=channel, kind="welcome_back")
 
     @staticmethod
     def check_in_ready_for_plan(record):
@@ -327,43 +331,24 @@ class ConversationService:
 
     @staticmethod
     def _returning_greeting(record, previous):
-        first_name = record.get("profile", {}).get("first_name") or ""
-        is_french = record.get("language") == "fr"
-        timestamp = previous.get("at", "")
-        try:
-            last_contact = datetime.fromisoformat(timestamp)
-            now = datetime.now().astimezone()
-            if last_contact.tzinfo is None:
-                last_contact = last_contact.astimezone()
-            days_ago = (now.date() - last_contact.astimezone(now.tzinfo).date()).days
-            if is_french:
-                months = (
-                    "janvier", "février", "mars", "avril", "mai", "juin",
-                    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
-                )
-                when = "aujourd'hui" if days_ago == 0 else "hier" if days_ago == 1 else (
-                    f"il y a {days_ago} jours" if 1 < days_ago < 7 else
-                    f"le {last_contact.day} {months[last_contact.month - 1]}"
-                )
-            else:
-                when = "earlier today" if days_ago == 0 else "yesterday" if days_ago == 1 else (
-                    f"{days_ago} days ago" if 1 < days_ago < 7 else
-                    "on " + last_contact.strftime("%b %d").replace(" 0", " ")
-                )
-        except (TypeError, ValueError):
-            when = "récemment" if is_french else "recently"
-        # Sound like a person who remembers the gist, not a machine replaying a transcript:
-        # never quote the patient's last words (speech-to-text mistakes would be read back).
-        topic = previous.get("flag_topic", "").strip()
-        if is_french:
-            about = f", au sujet de : {topic}" if topic else ""
-            return (f"Bonjour {first_name}, contente de vous retrouver! On s'est parlé {when}{about}. "
-                    "Voulez-vous un petit résumé, reprendre là où on s'était laissées, ou parler d'un nouveau sujet? "
-                    "Pas besoin de vous souvenir de tout, on peut repartir à zéro.")
-        about = f", about {topic}" if topic else ""
-        return (f"Hi {first_name}, welcome back! We last talked {when}{about}. "
-                "Would you like a quick recap, pick up where we left off, or talk about something new? "
-                "You don't need to remember what we talked about, we can start fresh.")
+        """One short line (data/advice.json "welcome_back"), naming a flagged topic only if there was one."""
+        topic = (previous or {}).get("flag_topic", "").strip()
+        key = "welcome_back_topic" if topic else "welcome_back"
+        return advice(key, record.get("language", "en"),
+                      first_name=record.get("profile", {}).get("first_name") or "", topic=topic)
+
+    @staticmethod
+    def _already_welcomed(record):
+        """Sarah already said "welcome back" and the patient hasn't said anything since.
+        BUG FIX: every time the chat was opened she added another one, so they piled up."""
+        for message in reversed(record.get("messages", [])):
+            if message.get("role") == "patient":
+                return False
+            text = message.get("text", "").lower()
+            if message.get("kind") == "welcome_back" or (     # older greetings saved before "kind"
+                    message.get("source") == "code" and ("welcome back" in text or "contente de vous" in text)):
+                return True
+        return False
 
     # ---- the main entry point --------------------------------------------------
 
@@ -1215,10 +1200,11 @@ class ConversationService:
         for item in statements:
             record["possible_issues"].append({"id": new_id("iss"), "time": now_iso(), "message_id": message_id, **item})
 
-    def _add_sarah(self, record, text, quick=None, progress="", source="code", tier=None, channel="chat"):
+    def _add_sarah(self, record, text, quick=None, progress="", source="code", tier=None, channel="chat", kind=None):
         text = humanize(text)              # no em dashes, ever (core/text_style.py)
         quick = [humanize(q) for q in (quick or [])]
         record["messages"].append({"id": new_id("msg"), "role": "sarah", "text": text, "time": now_iso(),
                                    "channel": channel, "session_id": record["conversation"].get("session_id"),
                                    "quick": quick or [], "progress": progress, "source": source,
-                                   "lang": record["language"], "about_tier": tier})
+                                   "lang": record["language"], "about_tier": tier,
+                                   **({"kind": kind} if kind else {})})
