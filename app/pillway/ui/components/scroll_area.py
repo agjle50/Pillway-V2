@@ -99,7 +99,7 @@ class ScrollAreaMixin:
         box = canvas.bbox(probe)
         canvas.delete(probe)
         width = max(min_w, (box[2] - box[0]) + self.S(28) if box else self.S(100))
-        self.rr(canvas, x1, y1, x1 + width, y1 + height, self.S(8), fill=fill, outline=outline,
+        self.rr(canvas, x1, y1, x1 + width, y1 + height, height / 2, fill=fill, outline=outline,
                 width=max(1, self.S(1.3)), tags=tag)
         canvas.create_text(x1 + width / 2, y1 + height / 2, text=label, fill=ink, font=self.font(size, "bold"), tags=tag)
         self.bind_click(canvas, tag, func)

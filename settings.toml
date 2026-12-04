@@ -241,14 +241,14 @@ check_in_messages_file = "data/check_in_messages.json"
 app_name = "Pillway"
 assistant_name = "Sarah"
 pharmacy_name = "Pillway"
-# Colours taken from Pillway's own site.
+# Colours taken from Pillway's own site (www.pillway.com stylesheet).
 navy = "#060725"
 navy_dark = "#060725"
 red = "#e3432a"
 # Text colours meet WCAG AA contrast (4.5:1+) on white and on the light page background.
-text_dark = "#4e4f66"
-text_muted = "#65667b"
-border = "#dedee2"
+text_dark = "#2c2d46"
+text_muted = "#6a6a7c"
+border = "#dcdce1"
 logo_path = ""
 
 

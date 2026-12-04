@@ -1,39 +1,43 @@
 """The left navigation drawer, matching Pillway's site.
 
 Called by: PillwayApp.render().
-Navy background, the Pillway wordmark (a real image, rendered at exact sizes so it stays
-sharp) with a small "demo" label, white full-width highlight with red text on the current
-page, thin dividers between groups, and a subtle hover colour.
+White background like www.pillway.com, the red Pillway wordmark (a real image, rendered at
+exact sizes so it stays sharp) with a small "demo" label, a soft red highlight with a red bar
+and red text on the current page, thin dividers between groups, and a light grey hover.
 """
 
 import tkinter as tk
 from pathlib import Path
 
 from ..navigation import NAV_ITEMS, PHARMACIST_NAV_ITEMS
-from ..theme import (SIDEBAR_BG, SIDEBAR_DIVIDER, SIDEBAR_HOVER, SIDEBAR_SELECTED, SIDEBAR_SELECTED_TEXT,
-                     SIDEBAR_TEXT)
+from ..theme import (RED, SIDEBAR_BG, SIDEBAR_DIVIDER, SIDEBAR_EDGE, SIDEBAR_HOVER, SIDEBAR_ICON,
+                     SIDEBAR_SELECTED, SIDEBAR_SELECTED_TEXT, SIDEBAR_TEXT)
 
 LOGO_FOLDER = Path(__file__).resolve().parents[2] / "assets" / "logo"
 LOGO_HEIGHTS = (28, 32, 36, 40, 44, 48, 52, 56, 60)
 
 
 class SidebarMixin:
-    def logo_image(self, height):
-        """The wordmark at the closest pre-rendered size (never stretched, so never blurry)."""
-        best = min(LOGO_HEIGHTS, key=lambda h: abs(h - height))
-        cache = self.__dict__.setdefault("_logo_cache", {})
-        if best not in cache:
-            try:
-                cache[best] = tk.PhotoImage(master=self, file=str(LOGO_FOLDER / f"pillway-{best}.png"))
-            except Exception:
-                cache[best] = None
-        return cache[best]
+    def logo_image(self, height, red=True):
+        """The wordmark at the closest pre-rendered size (never stretched, so never blurry).
 
-    def draw_logo(self, cx, cy, height, demo=True, colour="#9c9db5"):
+        red=True is the site's red logo for light backgrounds; red=False is the white one.
+        """
+        best = min(LOGO_HEIGHTS, key=lambda h: abs(h - height))
+        name = f"pillway-red-{best}.png" if red else f"pillway-{best}.png"
+        cache = self.__dict__.setdefault("_logo_cache", {})
+        if name not in cache:
+            try:
+                cache[name] = tk.PhotoImage(master=self, file=str(LOGO_FOLDER / name))
+            except Exception:
+                cache[name] = None
+        return cache[name]
+
+    def draw_logo(self, cx, cy, height, demo=True, colour="#6a6a7c", red=True):
         """Wordmark centred at (cx, cy), with a small 'demo' label to its right."""
-        image = self.logo_image(height)
+        image = self.logo_image(height, red)
         if image is None:  # image missing: fall back to text
-            item = self.text(cx, cy, "Pillway", 30, SIDEBAR_TEXT, "bold", anchor="center")
+            item = self.text(cx, cy, "Pillway", 30, RED if red else "#ffffff", "bold", anchor="center")
             right = self.c.bbox(item)[2]
             bottom = cy + self.S(12)
         else:
@@ -49,6 +53,7 @@ class SidebarMixin:
             return
         c, sw, h = self.c, self.sw, self.h
         c.create_rectangle(0, 0, sw, h, fill=SIDEBAR_BG, outline=SIDEBAR_BG)
+        c.create_line(sw - 1, 0, sw - 1, h, fill=SIDEBAR_EDGE)
         self.draw_logo(sw / 2 - self.S(14), self.S(42), self.S(46))
         top = self.S(82)
         c.create_line(0, top, sw, top, fill=SIDEBAR_DIVIDER)
@@ -68,9 +73,12 @@ class SidebarMixin:
                                                 and self.role == "patient")
             fill = SIDEBAR_SELECTED if selected else SIDEBAR_BG
             bg_tag = f"{tag}::background"
-            c.create_rectangle(0, y, sw, y + row_h, fill=fill, outline=fill, tags=(tag, bg_tag))
+            c.create_rectangle(0, y, sw - 1, y + row_h, fill=fill, outline=fill, tags=(tag, bg_tag))
+            if selected:  # red marker on the left, like Pillway's patient portal
+                c.create_rectangle(0, y, self.S(4), y + row_h, fill=RED, outline=RED, tags=tag)
             colour = SIDEBAR_SELECTED_TEXT if selected else SIDEBAR_TEXT
-            self.draw_icon(icon, self.S(26), y + row_h / 2, self.S(22), colour, tag, bg=fill)
+            icon_colour = SIDEBAR_SELECTED_TEXT if selected else SIDEBAR_ICON
+            self.draw_icon(icon, self.S(26), y + row_h / 2, self.S(22), icon_colour, tag, bg=fill)
             self.text(self.S(52), y + row_h / 2, self.t(label), 15, colour, tag=tag)
             self.clickable(tag, lambda l=label: self.go(l))
             if not selected:
