@@ -36,6 +36,18 @@ _current = {"process": None, "generation": 0}
 _on_playing = {}   # generation -> callback(bool): True when sound actually starts, False when it stops
 
 
+_on_progress = {}  # generation -> callback(fraction, at): how far through the text the voice is
+
+
+def _progress(generation, fraction, at):
+    callback = _on_progress.get(generation)
+    if callback and generation == _current["generation"]:
+        try:
+            callback(fraction, at)
+        except Exception:
+            pass
+
+
 def _playing(generation, value):
     callback = _on_playing.get(generation)
     if callback and (not value or generation == _current["generation"]):
@@ -188,7 +200,8 @@ def _speak_deepseek(text, lang, generation):
     if not deepseek_voice.available(lang):
         raise RuntimeError("DeepSeek voice not chosen, not available for this language, or no key")
     deepseek_voice.speak(text, should_stop=lambda: generation != _current["generation"],
-                         on_playing=lambda value: _playing(generation, value))
+                         on_playing=lambda value: _playing(generation, value),
+                         on_progress=lambda fraction, at: _progress(generation, fraction, at))
 
 
 def _speak_natural_only(text, lang, generation):
@@ -196,7 +209,8 @@ def _speak_natural_only(text, lang, generation):
     if not natural_voice.available():
         raise RuntimeError("natural voice not installed or turned off")
     natural_voice.speak(text, lang, should_stop=lambda: generation != _current["generation"],
-                        on_playing=lambda value: _playing(generation, value))
+                        on_playing=lambda value: _playing(generation, value),
+                        on_progress=lambda fraction, at: _progress(generation, fraction, at))
 
 
 def _speak_natural(text, lang, generation):
@@ -205,7 +219,8 @@ def _speak_natural(text, lang, generation):
     if not natural_voice.available():
         raise RuntimeError("natural voice not installed or turned off")
     natural_voice.speak(text, lang, should_stop=lambda: generation != _current["generation"],
-                        on_playing=lambda value: _playing(generation, value))
+                        on_playing=lambda value: _playing(generation, value),
+                        on_progress=lambda fraction, at: _progress(generation, fraction, at))
 
 
 def _speak_system_clean(text, lang, generation):
@@ -270,7 +285,7 @@ def stop():
 LOCKED_ATTEMPTS = 2     # a locked voice gets one retry; it never falls back to a different voice
 
 
-def speak(text, lang="en", on_error=None, on_done=None, on_playing=None, voice=None):
+def speak(text, lang="en", on_error=None, on_done=None, on_playing=None, voice=None, on_progress=None):
     """Speak in the background (stops anything already speaking).
 
     voice: a name from VOICES ("deepseek", "microsoft", "computer"). When given, ONLY that voice is
@@ -279,6 +294,8 @@ def speak(text, lang="en", on_error=None, on_done=None, on_playing=None, voice=N
     or the computer's (sometimes male) voice. Without `voice`, the old best-first list is used.
     on_done() is called when speech ends; on_error(message) if nothing could speak.
     on_playing(True/False) is called when sound ACTUALLY starts and stops (for lip-sync).
+    on_progress(fraction, at) says how far through `text` (0..1) the voice is heard at time `at`
+    (DeepSeek and the natural voice only; the computer's voice can't tell, so nothing is called).
     Both are called from the background thread: the UI must hand them to its own loop.
     """
     stop()
@@ -286,6 +303,8 @@ def speak(text, lang="en", on_error=None, on_done=None, on_playing=None, voice=N
         generation = _current["generation"]
         if on_playing:
             _on_playing[generation] = on_playing
+        if on_progress:
+            _on_progress[generation] = on_progress
 
     engines = [VOICES[voice]] * LOCKED_ATTEMPTS if voice in VOICES else ENGINES
 
@@ -305,6 +324,7 @@ def speak(text, lang="en", on_error=None, on_done=None, on_playing=None, voice=N
                     last_error = str(error) or UNAVAILABLE
                     if isinstance(error, Unfinished):
                         to_say = error.remaining     # part was already said: only say the rest
+                        _on_progress.pop(generation, None)   # its progress would no longer match
                     print(f"[read-aloud] {engine.__name__} failed: {type(error).__name__}: {error}")
                     debug_log.log("voice", f"{engine.__name__} failed" + (
                                   ", retrying the SAME voice" if voice else ", trying the next voice"),
@@ -315,6 +335,7 @@ def speak(text, lang="en", on_error=None, on_done=None, on_playing=None, voice=N
                 on_error(UNAVAILABLE if last_error == UNAVAILABLE else f"{UNAVAILABLE} ({last_error})")
         finally:
             _on_playing.pop(generation, None)
+            _on_progress.pop(generation, None)
             if on_done:
                 on_done()
     threading.Thread(target=run, daemon=True).start()

@@ -1,0 +1,133 @@
+{
+  "_about": "Words and phrases the app uses to hear and understand the patient. Edit, save, restart the app. Entries marked 'regex' are patterns: | means OR, \\b means a word edge, (?:...) groups words. Test any change with: python -m pytest app -q",
+  "whisper_hints": {
+    "_about": "Rare words Whisper (speech-to-text) should know how to spell. ONLY names and units: every ordinary word here (like 'yes' or 'no') makes Whisper more likely to 'hear' it. More words: settings.toml [call] whisper_extra_words. The patient's own medicines are added automatically.",
+    "en": "Metformin, Ramipril, insulin, mmol, A1C.",
+    "fr": "Metformine, Ramipril, insuline, glycémie, mmol."
+  },
+  "whisper_ignore": {
+    "_about": "Whisper sometimes 'hears' these in silence or noise. They are never sent as the patient's words.",
+    "phrases": [
+      "",
+      "bye",
+      "bye.",
+      "merci",
+      "merci.",
+      "sous-titrage",
+      "sous-titres réalisés par",
+      "thank you",
+      "thank you.",
+      "thanks for watching",
+      "thanks for watching!",
+      "you"
+    ]
+  },
+  "call_fillers": {
+    "_about": "What Sarah says on a call when a reply is unusually slow (after [call] filler_after_seconds). She uses them in turn.",
+    "en": [
+      "One moment, let me think.",
+      "Okay, give me a second.",
+      "Let me look at that."
+    ],
+    "fr": [
+      "Un instant, je réfléchis.",
+      "D'accord, une seconde.",
+      "Je regarde ça."
+    ]
+  },
+  "yes_words": {
+    "_about": "Short answers that mean yes.",
+    "phrases": [
+      "yes",
+      "yeah",
+      "yep",
+      "yup",
+      "sure",
+      "oui",
+      "ouais",
+      "i have",
+      "he did",
+      "she did",
+      "they did",
+      "a doctor did"
+    ]
+  },
+  "no_words": {
+    "_about": "Short answers that mean no.",
+    "phrases": [
+      "no",
+      "nope",
+      "nah",
+      "non",
+      "never",
+      "not really",
+      "no changes",
+      "no change",
+      "nothing",
+      "aucun",
+      "rien",
+      "pas de changement",
+      "that's all",
+      "thats all",
+      "c'est tout",
+      "all good",
+      "i'm good",
+      "im good"
+    ]
+  },
+  "unsure_words": {
+    "_about": "Answers that mean 'I don't know'.",
+    "phrases": [
+      "not sure",
+      "i'm not sure",
+      "im not sure",
+      "don't know",
+      "dont know",
+      "i don't remember",
+      "unsure",
+      "maybe",
+      "je ne sais pas",
+      "pas sûr",
+      "pas sur",
+      "je ne suis pas sûr"
+    ]
+  },
+  "medication_question": {
+    "_about": "regex: the patient is asking about their medicine dose (always goes to the pharmacist).",
+    "regex": "\\b(?:dose|dosage|how much (?:insulin|medication|medicine|metformin|ramipril)|how many (?:pills|units|mg)|insulin|should i (?:take|stop|skip|start|double|increase|lower)|can i (?:take|stop|skip|start|double|increase|lower)|stop taking|skip (?:my|a) (?:pill|dose)|double (?:my|the) dose|my (?:pills?|meds|medication|medicine)\\b.*\\?|when (?:do|should) i take|dois-je (?:prendre|arrêter)|quelle dose|insuline)\\b"
+  },
+  "flips_meaning": {
+    "_about": "regex: 'no'-type words. A speech-to-text correction may never add or remove these (so 'yeah sure' can't become 'no I'm not sure'). Setting: [call] never_flip_yes_no.",
+    "regex": "\\b(no|nope|nah|not|never|none|nothing|don'?t|didn'?t|doesn'?t|haven'?t|hasn'?t|isn'?t|wasn'?t|can'?t|won'?t|aren'?t|n'?t|non|pas|jamais|rien|aucun)\\b"
+  },
+  "nothing_else": {
+    "_about": "regex: the patient has nothing more to add at the end of the check-in (then the care plan is drafted).",
+    "regex": "that'?s (?:all|everything|it)|nothing else|no(?:pe)?,? (?:thanks|thank you)|i'?m good|c'est tout|rien d'autre"
+  },
+  "severity_asked": {
+    "_about": "regex: Sarah already asked how bad a symptom is (so the app doesn't ask again).",
+    "regex": "1 (?:to|and|à|et) 10|how bad|how severe|how strong|à quel point|sur 10|out of 10"
+  },
+  "pharmacist_promise": {
+    "_about": "regex: Sarah told the patient their pharmacist will check. The app then makes sure the pharmacist really gets a request.",
+    "regex": "(?:let|told|tell)\\s+your pharmacist|pharmacist (?:know|will (?:check|follow|look|call|contact))|(?:sent|shared|passed) (?:it|this|that|your question) (?:on )?(?:to|with) your pharmacist|votre pharmacien (?:va|sera)|transmis"
+  },
+  "question_words": {
+    "_about": "regex per check-in question: words a question about it would contain (EN + FR). Used to check that the question Sarah actually asked matches the topic the AI says it is about.",
+    "diet": "eat|food|meal|diet|breakfast|lunch|dinner|supper|snack|plate|cook|manger|mangez|repas|aliment|nourriture|assiette",
+    "protein_limit": "protein|kidney|protéin|rein",
+    "feet": "feet|foot|toe|heel|sole|pied|orteil|talon",
+    "blood_sugar": "sugar|glucose|mmol|reading|meter|glycémie|sucre|lecture",
+    "blood_pressure": "pressure|\\bbp\\b|tension|pression",
+    "eyes": "\\beyes?\\b|vision|eye exam|retina|optometrist|yeux|\\bœil|\\boeil|vue|optométriste",
+    "salt": "salt|salty|sodium|packaged|canned|takeout|take-out|deli|sel\\b|salé|sodium|emballé|conserve",
+    "activity": "walk|exercise|active|activity|minutes|move|moving|weights|strength|resistance|gym|sport|marche|exercice|activité|bouger|poids|musculation",
+    "alcohol": "drink|alcohol|beer|wine|liquor|spirits|alcool|bière|\\bvin\\b|verre|boisson",
+    "smoking": "smok|cigarette|tobacco|vap|quit|fum|tabac|cesser|arrêter",
+    "low_sugar": "\\blows?\\b|shaky|sweaty|hypo|dizzy|basse|tremblant|hypoglyc",
+    "mood": "feel|mood|stress|down|cope|coping|overwhelm|humeur|sentez|moral|stress|déprim",
+    "barriers": "hard|harder|hardest|get in the way|difficult|tough|stop you|barrier|difficile|empêche|obstacle",
+    "concerns": "worr|concern|on your mind|bother|inquiet|préoccup|tracasse",
+    "goal": "goal|work on|aim|focus on|objectif|travailler sur"
+  }
+}

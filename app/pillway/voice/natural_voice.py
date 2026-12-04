@@ -226,7 +226,7 @@ def finished_playing(mode, position_ms, length_ms, elapsed_s):
     return elapsed_s * 1000 > (length_ms or 0) + 2000      # stuck: give up 2 s after it should have ended
 
 
-def _play_windows(path, should_stop, on_playing=None):
+def _play_windows(path, should_stop, on_playing=None, on_position=None):
     import ctypes
     winmm = ctypes.windll.winmm
     buffer = ctypes.create_unicode_buffer(64)
@@ -255,7 +255,10 @@ def _play_windows(path, should_stop, on_playing=None):
         time.sleep(0.05)
         while not should_stop():
             mode = mci(f"status {alias} mode")
-            if finished_playing(mode, number(f"status {alias} position"), length, time.monotonic() - started):
+            position = number(f"status {alias} position")
+            if on_position and length:
+                on_position(min(1.0, position / length))   # Windows tells us exactly where it is
+            if finished_playing(mode, position, length, time.monotonic() - started):
                 break
             if mode != "playing" and time.monotonic() - started < 1.0:
                 try:
@@ -272,7 +275,10 @@ def _play_windows(path, should_stop, on_playing=None):
             pass
 
 
-def _play_process(path, should_stop, on_playing=None):
+MP3_BYTES_PER_SECOND = 6000   # the natural voice's mp3s are 48 kbit/s: file size -> length in seconds
+
+
+def _play_process(path, should_stop, on_playing=None, on_position=None):
     if sys.platform == "darwin" and shutil.which("afplay"):
         args = ["afplay", str(path)]
     elif shutil.which("ffplay"):
@@ -285,19 +291,28 @@ def _play_process(path, should_stop, on_playing=None):
                                stderr=subprocess.DEVNULL)
     if on_playing:
         on_playing(True)
+    started = time.monotonic()
+    try:
+        length = max(0.3, path.stat().st_size / MP3_BYTES_PER_SECOND)
+    except OSError:
+        length = 0
     try:
         while process.poll() is None:
             if should_stop():
                 process.kill()
                 break
+            if on_position and length:   # no player tells us its position here: use the clock
+                on_position(min(1.0, (time.monotonic() - started) / length))
             time.sleep(0.04)
     finally:
         if on_playing:
             on_playing(False)
 
 
-def play(path, should_stop, on_playing=None):
-    (_play_windows if sys.platform == "win32" else _play_process)(Path(path), should_stop, on_playing)
+def play(path, should_stop, on_playing=None, on_position=None):
+    """Play one clip. on_position(0..1) reports how far through the clip the sound is."""
+    (_play_windows if sys.platform == "win32" else _play_process)(Path(path), should_stop, on_playing,
+                                                                   on_position)
 
 
 class Unfinished(RuntimeError):
@@ -316,7 +331,7 @@ def _synthesize_with_retry(chunk, lang):
         return synthesize_fast(chunk, lang)      # one more go: the voice service sometimes hiccups
 
 
-def speak(text, lang, should_stop, on_playing=None):
+def speak(text, lang, should_stop, on_playing=None, on_progress=None):
     """Voice and play `text`, sentence by sentence. Raises if the natural voice can't be used.
 
     If a LATER part can't be voiced, raises Unfinished(remaining text) so tts.py can read the
@@ -348,6 +363,17 @@ def speak(text, lang, should_stop, on_playing=None):
     else:
         ready.put(None)
     played = False
+    letters = [max(1, len(chunk)) for chunk in chunks]
+    clip = [0]
+
+    def position(fraction):
+        if on_progress:
+            index = clip[0]
+            done = sum(letters[:index]) + letters[min(index, len(letters) - 1)] * fraction
+            try:
+                on_progress(min(1.0, done / sum(letters)), time.monotonic())
+            except Exception:
+                pass
     while not should_stop():
         item = ready.get()
         if item is None:
@@ -360,5 +386,6 @@ def speak(text, lang, should_stop, on_playing=None):
             end = time.monotonic() + _piece_pause()
             while time.monotonic() < end and not should_stop():
                 time.sleep(0.03)
-        play(item, should_stop, on_playing)
+        play(item, should_stop, on_playing, position)
         played = True
+        clip[0] += 1

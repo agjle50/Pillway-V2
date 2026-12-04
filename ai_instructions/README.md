@@ -30,4 +30,6 @@ to be sure). Each file is written in everyday English for the AI.
   set `instructions_folder = "your_folder"` under `[ai]` in `settings.toml`.
 - Other things you can change without code: the check-in questions (`data/questions.json`), Sarah's fixed
   replies (`data/advice.json`), the care plan template and recommendations (`data/care_plan_template.json`),
-  danger words and when to flag (`data/buzzwords.json`), and every setting in `settings.toml`.
+  danger words and when to flag (`data/buzzwords.json`), the words used to hear and understand the
+  patient (`data/keywords.json`: Whisper's hint words, noise to ignore, yes/no words, Sarah's "one moment"
+  lines on calls), and every setting in `settings.toml`.

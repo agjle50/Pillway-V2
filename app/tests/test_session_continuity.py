@@ -95,3 +95,41 @@ class SessionContinuityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ResumeCheckInTests(unittest.TestCase):
+    """Hanging up in the middle of the check-in and calling back continues the 12 questions."""
+
+    def setUp(self):
+        use_temp_settings()
+        self.store = PatientStore()
+        self.service = ConversationService(store=self.store, brain=Brain())
+        self.service.accept_consent("maria")
+
+    def _half_done(self):
+        from pillway.core.conversation_flow import question_list
+
+        def mid_check_in(record):
+            record["conversation"]["stage"] = "questions"
+            first = question_list(record)[0]["id"]
+            record["conversation"]["answers"] = {first: {"value": "fine", "text": "fine", "time": now_iso()}}
+        self.store.update("maria", mid_check_in)
+
+    def test_a_call_back_mid_check_in_asks_the_next_question(self):
+        from pillway.core.conversation_flow import question_list
+        self._half_done()
+        first_id = self.service.start_session("maria", "CHAT")
+        self.store.update("maria", lambda r: r["messages"].append(
+            {"id": "p1", "role": "patient", "text": "my sugar is fine", "time": now_iso(),
+             "session_id": first_id, "channel": "chat"}))
+        self.service.end_session("maria", first_id)
+        call_id = self.service.start_session("maria", "CALL")
+        record = self.store.load("maria")
+        said = [m for m in record["messages"] if m.get("session_id") == call_id]
+        self.assertEqual(record["conversation"]["stage"], "questions")      # NOT "done"
+        self.assertIsNone(record.get("care_plan"))
+        second = question_list(record)[1]
+        self.assertEqual(said[-1]["channel"], "call")
+        self.assertIn(second.get("en"), said[-1]["text"])                  # carries on where it stopped
+        self.assertEqual(record["conversation"]["last_asking"], second["id"])
+        self.assertNotIn("quick recap", said[-1]["text"])

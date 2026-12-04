@@ -113,6 +113,21 @@ _streams = collections.OrderedDict()   # text -> VoiceStream (the last few, so e
 _lock = threading.Lock()
 
 
+def _output_delay(out):
+    """How long the sound card holds audio before it is heard (its buffer)."""
+    try:
+        return max(0.0, min(0.5, float(out.latency)))
+    except Exception:
+        return 0.1
+
+
+def _report(on_progress, fraction, at):
+    try:
+        on_progress(fraction, at)
+    except Exception:
+        pass
+
+
 def _piece_pause():
     try:
         return float(getattr(get_settings().call, "pause_between_topics_seconds", PIECE_PAUSE))
@@ -141,8 +156,15 @@ def _get(chunk):
         return stream
 
 
-def speak(text, should_stop, on_playing=None):
-    """Play `text` as it streams in. Raises (so tts.py tries the next voice) if no audio came at all."""
+BYTES_PER_CHAR = BYTES_PER_SECOND / 14.5   # about how much audio one written letter becomes (a guess
+                                           # used only while a piece is still arriving)
+
+
+def speak(text, should_stop, on_playing=None, on_progress=None):
+    """Play `text` as it streams in. Raises (so tts.py tries the next voice) if no audio came at all.
+
+    on_progress(fraction, at): how far through `text` (0..1, by letters) the voice will be at the
+    moment `at` (time.monotonic()). Lets the captions show each word exactly as it is heard."""
     import sounddevice
     from .natural_voice import chunks_for
     chunks = chunks_for(text, "en")
@@ -156,7 +178,9 @@ def speak(text, should_stop, on_playing=None):
          first_audio=f"{first.first_audio_after or 0:.2f}s")
     played_any = False
     unfinished = None
+    letters = [max(1, len(chunk)) for chunk in chunks]
     with sounddevice.RawOutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16") as out:
+        delay = _output_delay(out)      # sound written now is HEARD this much later
         for index, stream in enumerate(streams):          # one output stream
             position = 0
             if index and played_any and not should_stop():
@@ -181,6 +205,14 @@ def speak(text, should_stop, on_playing=None):
                     played_any = True
                     out.write(bytes(stream.audio[position:position + size]))
                     position += size
+                    if on_progress:
+                        with stream.changed:
+                            whole = len(stream.audio) if stream.done.is_set() else \
+                                max(len(stream.audio), letters[index] * BYTES_PER_CHAR)
+                        done_letters = sum(letters[:index]) + letters[index] * min(1.0, position / whole)
+                        # this block starts being heard `delay` from now, minus its own length
+                        _report(on_progress, done_letters / sum(letters),
+                                time.monotonic() + delay - size / BYTES_PER_SECOND)
                 elif finished:
                     break
                 else:

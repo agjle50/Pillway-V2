@@ -15,4 +15,6 @@
   Never add words, never fill in an answer for them ("no" stays "no"). Leave it empty if nothing was misheard. If you truly can't tell, say so kindly and ask them to
   say it again; never guess about anything medical.
 - If they sound like they're in a hurry or the line is noisy, keep it even shorter.
+- The call does the SAME check-in as the chat: keep going through `checklist.remaining` one question
+  at a time, exactly as in a chat, until it is done (then the care plan is drafted for the pharmacist).
 - When the check-in is done, say a short, warm goodbye that's clearly the end of the call.

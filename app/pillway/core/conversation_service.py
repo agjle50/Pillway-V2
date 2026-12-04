@@ -27,7 +27,7 @@ from ..storage.patient_store import PatientStore, new_id, now_iso
 from . import answer_parsing as parse
 from . import care_plan as care_plan_logic
 from . import flag_policy, flagging, intake, reply_builder, tasks
-from .content import advice
+from .content import advice, keyword_pattern, keywords
 from .conversation_flow import (ANSWER_HANDLERS, _generic_answer, empty_plan, go_back, plan_turn, question_fits,
                                 protein_targets, question_list, question_payload)
 from .output_guard import check_reply
@@ -36,25 +36,7 @@ from .patient_summary import detect_changes
 
 MEMORY_EVERY_N_TURNS = 3   # refresh Sarah's compact memory every 3rd patient message
 # Sarah already asked how bad the symptom is (so the follow-up is not added twice)
-# What each check-in question is about, in words a question about it would contain (EN + FR).
-QUESTION_WORDS = {
-    "diet": r"eat|food|meal|diet|breakfast|lunch|dinner|supper|snack|plate|cook|manger|mangez|repas|aliment|nourriture|assiette",
-    "protein_limit": r"protein|kidney|protéin|rein",
-    "feet": r"feet|foot|toe|heel|sole|pied|orteil|talon",
-    "blood_sugar": r"sugar|glucose|mmol|reading|meter|glycémie|sucre|lecture",
-    "blood_pressure": r"pressure|\bbp\b|tension|pression",
-    "eyes": r"\beyes?\b|vision|eye exam|retina|optometrist|yeux|\bœil|\boeil|vue|optométriste",
-    "salt": r"salt|salty|sodium|packaged|canned|takeout|take-out|deli|sel\b|salé|sodium|emballé|conserve",
-    "activity": r"walk|exercise|active|activity|minutes|move|moving|weights|strength|resistance|gym|sport|"
-                r"marche|exercice|activité|bouger|poids|musculation",
-    "alcohol": r"drink|alcohol|beer|wine|liquor|spirits|alcool|bière|\bvin\b|verre|boisson",
-    "smoking": r"smok|cigarette|tobacco|vap|quit|fum|tabac|cesser|arrêter",
-    "low_sugar": r"\blows?\b|shaky|sweaty|hypo|dizzy|basse|tremblant|hypoglyc",
-    "mood": r"feel|mood|stress|down|cope|coping|overwhelm|humeur|sentez|moral|stress|déprim",
-    "barriers": r"hard|harder|hardest|get in the way|difficult|tough|stop you|barrier|difficile|empêche|obstacle",
-    "concerns": r"worr|concern|on your mind|bother|inquiet|préoccup|tracasse",
-    "goal": r"goal|work on|aim|focus on|objectif|travailler sur",
-}
+# What each check-in question is about: data/keywords.json "question_words".
 
 
 def last_question(reply):
@@ -72,19 +54,26 @@ def plausible_correction(said, heard_as):
     said_words, heard_words = len((said or "").split()), len(heard_as.split())
     if not heard_as or heard_words > max(said_words + 2, said_words * 1.5):
         return said
+    if getattr(get_settings().call, "never_flip_yes_no", True) and \
+            _answer_polarity(said) != _answer_polarity(heard_as):
+        return said   # a "correction" may fix a word, never turn a yes into a no (or the other way)
     return heard_as
+
+
+def _answer_polarity(text):
+    """Does this answer contain a "no"-type word? Used so speech corrections can't flip the meaning."""
+    return bool(keyword_pattern("flips_meaning").search((text or "").replace("’", "'")))
 
 
 def asks_about(reply, question_id):
     """True if Sarah's question in this reply is really about this check-in item (or we can't tell)."""
-    pattern = QUESTION_WORDS.get(question_id)
+    pattern = keywords("question_words").get(question_id)
     question = last_question(reply)
     if not pattern or not question:
         return True
     return re.search(pattern, question, re.I) is not None
 
 
-SEVERITY_ASKED = re.compile(r"1 (?:to|and|à|et) 10|how bad|how severe|how strong|à quel point|sur 10|out of 10", re.I)
 
 
 def load_questions_intro():
@@ -230,13 +219,18 @@ class ConversationService:
                 # (nor is an old "tell me more about it": "hi Sarah" on a new call is not a detail of it)
                 for key in ("symptom_check", "symptom_resume", "symptom_result", "pending_flag_followup"):
                     record["conversation"].pop(key, None)
-            if record["consent"]["accepted"] and previous:
+            channel = "call" if kind.upper() == "CALL" else "chat"
+            if (record["consent"]["accepted"] and previous and self._check_in_unfinished(record)
+                    and getattr(get_settings().check_ins, "resume_unfinished_check_in", True)):
+                # BUG FIX: a new call (or chat) in the middle of the check-in used to mark it "done",
+                # so the 12 questions and the care plan were dropped and Sarah jumped to a monthly
+                # follow-up topic out of nowhere. Now she picks up at the next unanswered question.
+                self._resume_check_in(record, channel)
+            elif record["consent"]["accepted"] and previous:
                 record["conversation"]["stage"] = "done"
                 if not record["conversation"].get("pending_flag_followup"):
-                    self._add_sarah(
-                        record, self._returning_greeting(record, previous),
-                        source="code", channel="call" if kind.upper() == "CALL" else "chat",
-                    )
+                    self._add_sarah(record, self._returning_greeting(record, previous), source="code",
+                                    channel=channel)
         self.store.update(patient_id, change)
         return session["id"]
 
@@ -261,6 +255,34 @@ class ConversationService:
                 self.make_care_plan(patient_id, "call" if kind == "CALL" else "chat")
             threading.Thread(target=draft, daemon=True).start()
         return record
+
+    @staticmethod
+    def _check_in_unfinished(record):
+        """The first check-in was started but not finished, and there's no care plan yet."""
+        return (record.get("care_plan") is None
+                and record["conversation"]["stage"] in ("changes", "changes_detail", "questions", "wrap_up"))
+
+    def _resume_check_in(self, record, channel):
+        """Welcome them back and ask the next unanswered check-in question (one question only)."""
+        convo, lang = record["conversation"], record["language"]
+        hello = advice("welcome_back_resume", lang, first_name=record.get("profile", {}).get("first_name", ""))
+        if convo["stage"] in ("changes", "changes_detail"):
+            intro = load_questions_intro()
+            self._add_sarah(record, hello + "\n\n" + intro[f"changes_{lang}"],
+                            quick=intro[f"changes_quick_{lang}"], source="code", channel=channel)
+            return
+        questions = question_list(record)
+        remaining = [n for n, q in enumerate(questions) if q["id"] not in convo["answers"]]
+        if remaining:
+            payload = question_payload(record, remaining[0], lang)
+            convo["stage"], convo["question_index"], convo["last_asking"] = "questions", remaining[0], payload["id"]
+            self._add_sarah(record, hello + "\n\n" + payload["text"], quick=payload["quick"],
+                            progress=payload["progress"], source="code", channel=channel)
+            return
+        intro = load_questions_intro()
+        convo["stage"], convo["wrap_up_asked"] = "wrap_up", True
+        self._add_sarah(record, hello + "\n\n" + intro[f"wrap_up_{lang}"], quick=intro[f"wrap_up_quick_{lang}"],
+                        source="code", channel=channel)
 
     @staticmethod
     def check_in_ready_for_plan(record):
@@ -851,9 +873,7 @@ class ConversationService:
                     convo["stage"] = "wrap_up"
             # The check-in is over when every question is answered and the patient has nothing else to
             # add: the care plan is then ALWAYS drafted, even if the AI forgot to say it was finished.
-            nothing_else = (parse.yes_no_unsure(heard) == "no" or re.search(
-                r"that'?s (?:all|everything|it)|nothing else|no(?:pe)?,? (?:thanks|thank you)|i'?m good|c'est tout|rien d'autre",
-                heard, re.I))
+            nothing_else = (parse.yes_no_unsure(heard) == "no" or keyword_pattern("nothing_else").search(heard))
             if not remaining and convo["stage"] in ("questions", "wrap_up") and (
                     talk.get("finished") or (nothing_else and convo.get("wrap_up_asked"))):
                 convo["stage"] = "done"
@@ -872,9 +892,7 @@ class ConversationService:
                 reply += "\n\n" + advice("tier2_suffix", lang)   # tell them the pharmacist will see it (once)
             # A promise is a promise: if Sarah told the patient their pharmacist will check, make sure
             # the pharmacist really gets it (even when the AI didn't flag it or call it a medication question).
-            promised = re.search(r"(?:let|told|tell)\s+your pharmacist|pharmacist (?:know|will (?:check|follow|look|call|contact))"
-                                 r"|(?:sent|shared|passed) (?:it|this|that|your question) (?:on )?(?:to|with) your pharmacist"
-                                 r"|votre pharmacien (?:va|sera)|transmis", reply, re.I)
+            promised = keyword_pattern("pharmacist_promise").search(reply)
             if promised and not flag and not talk.get("medication_question"):
                 record["pharmacist_requests"].append({"id": new_id("req"), "time": now_iso(), "status": "open",
                                                       "reason": "Sarah told the patient you'd check: " + heard[:140]})
@@ -890,7 +908,7 @@ class ConversationService:
                 # already asked something, she asks "how bad" herself next turn (the AI is told about
                 # the symptom through checklist.symptom_follow_up). Only after 2 such turns, or when her
                 # reply asks nothing, does the app add the short question.
-                if SEVERITY_ASKED.search(reply):
+                if keyword_pattern("severity_asked").search(reply):
                     check["asked"] = True
                 elif "?" in reply and check.get("ai_turns", 0) < 2:
                     check["ai_turns"] = check.get("ai_turns", 0) + 1

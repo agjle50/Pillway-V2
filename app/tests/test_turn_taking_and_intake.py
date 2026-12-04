@@ -36,7 +36,8 @@ def call_app(**state):
     return SimpleNamespace(call_open=True, call_state=base, call_events=Queue(), call_listener=FakeListener(),
                            lang="en", _background_errors=[], _send_call_text=Mock(), _speak_new_replies=Mock(),
                            _update_call_widgets=Mock(), _tick_call=Mock(), after=Mock(return_value="job"),
-                           _set_live_words=Mock(), _reveal_add=Mock(), _watch_for_interrupt=Mock())
+                           _set_live_words=Mock(), _reveal_add=Mock(), _caption_span=Mock(return_value=None),
+                           _watch_for_interrupt=Mock())
 
 
 class MicGateTests(unittest.TestCase):
@@ -226,7 +227,7 @@ class VoiceCutOffTests(unittest.TestCase):
         app = call_app()
         lines = [first]
         app.call_caption_lines = lambda: lines
-        app._speak_on_call = lambda text: PillwayApp._speak_on_call(app, text)
+        app._speak_on_call = lambda text, ids=(): PillwayApp._speak_on_call(app, text, ids)
         with patch("pillway.ui.patient.call_audio.speak") as speak:
             PillwayApp._speak_new_replies(app)
             lines.append(second)
@@ -268,7 +269,7 @@ class FillerTests(unittest.TestCase):
         app.service = SimpleNamespace(busy={"maria"})
         app.call_caption_lines = lambda: lines
         lines = []
-        app._speak_on_call = lambda text: PillwayApp._speak_on_call(app, text)
+        app._speak_on_call = lambda text, ids=(): PillwayApp._speak_on_call(app, text, ids)
         app.call_state["waiting_since"] = time.monotonic() - 5      # 5 s and still no reply
         with patch("pillway.ui.patient.call_audio.speak") as speak:
             PillwayApp._maybe_say_filler(app)
@@ -632,3 +633,38 @@ class LiveWordsTests(unittest.TestCase):
         self.assertEqual(app.call_state["partial_times"], [1.0, 2.0])
         PillwayApp._set_live_words(app, "I ate lentils")
         self.assertEqual(app.call_state["partial_times"], [1.0])
+
+
+class CaptionSyncTests(unittest.TestCase):
+    """Sarah's caption words follow where her voice REALLY is, not a guessed speaking speed."""
+
+    def make(self):
+        lines = [{"id": "m1", "role": "sarah", "text": "Hi there Maria."},
+                 {"id": "m2", "role": "sarah", "text": "How is your sugar today?"}]
+        app = call_app(spoken=set(), speaker_enabled=True, voice="deepseek")
+        app.lang = "en"
+        app.call_caption_lines = lambda: lines
+        for name in ("_reveal_add", "_shown_word_count", "_caption_span", "_speak_on_call", "_advance_reveal"):
+            setattr(app, name, getattr(PillwayApp, name).__get__(app))
+        return app
+
+    def test_words_appear_as_they_are_heard_and_queued_replies_wait(self):
+        app = self.make()
+        with patch("pillway.ui.patient.call_audio.speak") as speak, \
+                patch("pillway.ui.patient.call_audio.get_settings", return_value=SimpleNamespace(
+                    call=SimpleNamespace(live_captions=True, caption_words_per_second=2.7))):
+            app._reveal_add("m1")
+            PillwayApp._speak_on_call(app, "Hi there Maria.", ["m1"])
+            app._reveal_add("m2")                     # arrives while she is still talking: waits
+            progress, done = speak.call_args.kwargs["on_progress"], speak.call_args.kwargs["on_done"]
+            reveal = app.call_state["reveal"]
+            now = time.monotonic()
+            progress(0.4, now + 60)                   # not heard yet (still in the sound card)
+            app._advance_reveal()
+            self.assertLess(reveal["words"], 1)
+            progress(0.4, now - 0.01)                  # "Hi there" has been heard
+            app.call_state["speech_span"]["heard"].popleft()   # (drop the far-future test entry)
+            app._advance_reveal()
+            self.assertEqual(int(reveal["words"]), 2)
+            done()
+            self.assertEqual(int(reveal["words"]), 3)  # all of m1, none of m2 (not said yet)

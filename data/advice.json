@@ -11,6 +11,10 @@
     "en": "Hi {first_name}, I'm {assistant}, {pharmacy}'s automated care assistant.",
     "fr": "Bonjour {first_name}, je suis {assistant}, l'assistante automatisée de {pharmacy}."
   },
+  "welcome_back_resume": {
+    "en": "Hi {first_name}, welcome back! Let's pick up your check-in where we left off.",
+    "fr": "Bonjour {first_name}, contente de vous retrouver! On reprend votre suivi là où on s'était laissées."
+  },
   "changes_none": {
     "en": "Thanks for confirming. Let's do a few quick questions, one at a time.",
     "fr": "Merci de confirmer. Passons à quelques questions rapides, une à la fois."

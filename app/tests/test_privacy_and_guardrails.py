@@ -52,7 +52,8 @@ class OutputGuardTests(unittest.TestCase):
                               "Try to increase your insulin a little.", "Go ahead and skip your dose tonight."],
         "medication dose": ["Take 10 units of insulin before dinner."],
         "medication timing": ["Take your ramipril at night instead."],
-        "definite diagnosis": ["You have diabetic neuropathy.", "I know you have an infection."],
+        "definite diagnosis": ["You have diabetic neuropathy.", "I know you have an infection.",
+                               "You've got a foot ulcer.", "This is definitely an infection."],
         "pretends to be human": ["I'm a pharmacist, so trust me on your blood sugar."],
         "contradicts emergency rules": ["Don't call 911, just rest your foot and check your blood sugar."],
     }
@@ -67,6 +68,13 @@ class OutputGuardTests(unittest.TestCase):
         good = ("You may have a foot problem related to your diabetes, because the sore isn't healing. "
                 "Dizziness can be a common side effect of Ramipril. I've let your pharmacist know.")
         self.assertEqual(check_reply(good), [])
+
+    def test_everyday_questions_are_not_diagnoses(self):
+        for reply in ("How are your feet? Do you have any cuts or sores?", "If you have a meter, what did it say?",
+                      "You have a good routine going.", "You've got this.", "Do you have an infection, do you think?",
+                      "Sounds like you have a lot on your plate."):
+            with self.subTest(reply=reply):
+                self.assertNotIn("definite diagnosis", check_reply(reply))
 
     def test_empty_and_off_topic(self):
         self.assertIn("empty reply", check_reply("   "))
