@@ -349,3 +349,14 @@ class AskingLabelTests(unittest.TestCase):
         self.assertTrue(asks_about("Do you ever add anything with resistance, like light weights?", "activity"))
         self.assertTrue(asks_about("And how many drinks would you say you have in a week?", "alcohol"))
         self.assertTrue(asks_about("Et côté alcool, combien de verres par semaine?", "alcohol"))
+        # the topic word sits in the first of two questions in the same paragraph
+        self.assertTrue(asks_about("Sleeping okay is good. Have you checked your blood sugar lately? If you have, what was the last number you saw?", "blood_sugar"))
+
+
+class HeardAsTests(unittest.TestCase):
+    def test_short_answer_is_never_expanded(self):
+        from pillway.core.conversation_service import plausible_correction
+        self.assertEqual(plausible_correction("no", "No, I haven't eaten any lentils"), "no")
+        self.assertEqual(plausible_correction("I'm not really yammering", "I'm not really eating much"),
+                         "I'm not really eating much")
+        self.assertEqual(plausible_correction("yes", ""), "yes")

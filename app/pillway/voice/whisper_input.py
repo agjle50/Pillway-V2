@@ -20,6 +20,7 @@ The model (about 140 MB for "base") downloads once into the app's data folder.
 
 import os
 import queue
+from collections import deque
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -131,11 +132,11 @@ def prompt_for(lang, extra_words=()):
     return base + (" " + ", ".join(words) + "." if words else "")
 
 
-def transcribe(model, raw, lang, prompt=None):
-    """Raw 16-bit audio -> cleaned text (or "" if it was noise)."""
+def transcribe(model, raw, lang, prompt=None, beam=None):
+    """Raw 16-bit audio -> cleaned text (or "" if it was noise). beam=1 for quick live previews."""
     import numpy as np
     from config import get_settings
-    beam = getattr(get_settings().call, "whisper_beam_size", 3)
+    beam = beam or getattr(get_settings().call, "whisper_beam_size", 3)
     audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     segments, _info = model.transcribe(
         audio, language="fr" if lang == "fr" else "en", beam_size=beam, vad_filter=False,
@@ -236,6 +237,14 @@ def run(listener, model=None):
     # one Whisper job at a time (they share the CPU); early guesses and full sentences queue here
     whisper = ThreadPoolExecutor(max_workers=1)
     early = {"pause": None, "job": None}
+    # live preview: the words so far, re-read every few tenths of a second while the patient talks
+    live = {"on": getattr(call, "live_transcript", True), "job": None, "blocks": 0,
+            "every": max(1, round(getattr(call, "live_transcript_every_seconds", 0.6) * RATE / BLOCK)),
+            "sentence": 0}
+    # while Sarah talks the mic is "muted" for transcription, but we still watch the loudness (so the
+    # patient can interrupt her) and keep the last moment of audio, so their first words aren't lost
+    preroll = deque(maxlen=8)
+    was_muted = {"value": False}
     silent = {"blocks": 0, "warned": False}
 
     def on_audio(indata, _frames, _time, _status):
@@ -286,7 +295,18 @@ def run(listener, model=None):
                 continue
             if muted.is_set():
                 segmenter.reset()
+                if getattr(listener, "watch_while_muted", False):
+                    preroll.append(raw)
+                    events.put(("echo_level", audio_level(raw)))
+                was_muted["value"] = True
                 continue
+            if was_muted["value"]:
+                was_muted["value"] = False
+                if getattr(listener, "take_preroll", False):   # the patient cut Sarah off: keep their start
+                    listener.take_preroll = False
+                    for old in preroll:
+                        segmenter.feed(old, audio_level(old))
+                preroll.clear()
             level = audio_level(raw)
             events.put(("level", level))
             silent["blocks"] = silent["blocks"] + 1 if not any(raw) else 0
@@ -305,6 +325,20 @@ def run(listener, model=None):
                     early["used"] = job
                     early.update(pause=None, job=None)
                     sentences.put((finished, job))
+                    live["sentence"] += 1
+                    live["blocks"] = 0
+                elif live["on"] and segmenter.speaking:
+                    live["blocks"] += 1
+                    busy = live["job"] is not None and not live["job"].done()
+                    if live["blocks"] >= live["every"] and not busy and not early["job"]:
+                        live["blocks"] = 0
+                        number = live["sentence"]
+
+                        def preview(audio=b"".join(segmenter.buffer), number=number):
+                            text = transcribe(model, audio, lang, prompt, beam=1)
+                            if text and number == live["sentence"]:   # still the same sentence
+                                events.put(("partial", text))
+                        live["job"] = whisper.submit(preview)
         while listener.transcribe and not muted.is_set() and not blocks.empty():  # audio still in the pipe
             raw = blocks.get_nowait()
             finished = segmenter.feed(raw, audio_level(raw))

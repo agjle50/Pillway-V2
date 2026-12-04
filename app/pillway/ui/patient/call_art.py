@@ -4,8 +4,7 @@ Called by: ui/patient/call.py. Everything is drawn at 4x and shrunk with high-qu
 filtering, then cached. If Pillow is missing the call screen falls back to plain shapes.
 
 - background(w, h): warm Pillway gradient with two soft light glows.
-- glass(background, box): Apple-style "liquid glass" bar: the background behind it, blurred,
-  frosted with white, a bright top edge, a thin light rim and a soft shadow.
+- glass_circle(size, ...): the round frosted call buttons.
 - avatar(size, mouth_open): Sarah, an original illustrated character (blonde, navy top).
 """
 
@@ -50,45 +49,6 @@ def background(width, height, radius=8):
     image = Image.alpha_composite(image, glow)
     image.putalpha(_rounded_mask((width, height), radius))
     return image
-
-
-def glass(base, box, radius):
-    """A frosted-glass panel for `box` (x1, y1, x2, y2) over the `base` image. Returns (image, offset)."""
-    x1, y1, x2, y2 = (round(v) for v in box)
-    pad = max(8, round(radius * 0.6))            # room for the soft shadow
-    w, h = x2 - x1, y2 - y1
-    out = Image.new("RGBA", (w + 2 * pad, h + 2 * pad), (0, 0, 0, 0))
-
-    shadow = Image.new("RGBA", out.size, (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle([pad, pad + pad * 0.45, pad + w, pad + h + pad * 0.45],
-                                             radius=radius, fill=(120, 30, 10, 70))
-    out = Image.alpha_composite(out, shadow.filter(ImageFilter.GaussianBlur(pad * 0.55)))
-
-    behind = base.crop((x1, y1, x2, y2)).convert("RGBA").filter(ImageFilter.GaussianBlur(14))
-    frost = Image.new("RGBA", (w, h), (255, 255, 255, 58))
-    panel = Image.alpha_composite(behind, frost)
-    # bright top sheen fading down (the "liquid" highlight)
-    sheen = Image.new("L", (1, h))
-    for y in range(h):
-        t = y / max(1, h - 1)
-        sheen.putpixel((0, y), round(90 * max(0.0, 1 - t / 0.55) ** 2))
-    panel = Image.alpha_composite(panel, Image.merge("RGBA", [Image.new("L", (w, h), 255)] * 3
-                                                     + [sheen.resize((w, h))]))
-    mask = _rounded_mask((w, h), radius)
-    panel.putalpha(mask)
-    out.alpha_composite(panel, (pad, pad))
-
-    # thin light rim, brighter on top: reads as a glass edge
-    s = 4
-    rim = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
-    rd = ImageDraw.Draw(rim)
-    rd.rounded_rectangle([1, 1, w * s - 2, h * s - 2], radius=radius * s, outline=(255, 255, 255, 150), width=int(1.4 * s))
-    fade = Image.new("L", (1, h * s))
-    for y in range(h * s):
-        fade.putpixel((0, y), round(255 - 150 * (y / (h * s))))
-    rim.putalpha(ImageChops.multiply(rim.getchannel("A"), fade.resize((w * s, h * s))))
-    out.alpha_composite(rim.resize((w, h), Image.LANCZOS), (pad, pad))
-    return out, (x1 - pad, y1 - pad)
 
 
 def glass_circle(size, fill, alpha):

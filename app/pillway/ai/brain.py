@@ -8,7 +8,6 @@ This file builds the de-identified context; ai/client.py sends it.
 
 import json
 import re
-from pathlib import Path
 
 from config import get_settings
 
@@ -111,12 +110,6 @@ def conversation_system_prompt(lang="en", channel="chat"):
     marker = "Answer ONLY with JSON in this exact shape"
     job = job.replace(marker, channel_text + "\n\n" + marker, 1) if marker in job else job + "\n\n" + channel_text
     return head + job + "\n\n# Existing Sarah guidance" + tail
-
-
-MEMORY_PROMPT = None   # now in ai_instructions/memory.md (see instructions())
-
-
-PROFILE_PROMPT = None  # now in ai_instructions/health_profile.md
 
 
 def patient_context(record, limit=8):

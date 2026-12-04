@@ -8,6 +8,7 @@ No business rules live here: those are in pillway/core.
 
 import ctypes
 import sys
+import time
 import tkinter as tk
 from tkinter import messagebox  # noqa: F401  (tests patch pillway.app.messagebox)
 
@@ -61,7 +62,7 @@ from .ui.pharmacist.workspace_router import WorkspaceRouterMixin
 from .ui.profile_actions import ProfileActionsMixin
 from .ui.shell.header import HeaderMixin
 from .ui.shell.sidebar import SidebarMixin
-from .ui.theme import BASE_H, BASE_W, BORDER, SURFACE, WHITE, pick_font
+from .ui.theme import BASE_H, BASE_W, BORDER, SURFACE, pick_font
 from .ui import theme
 
 
@@ -265,6 +266,68 @@ class PillwayApp(
     # shifted up by page_scroll, the parts outside the panel are covered, and a slim
     # scrollbar plus the mouse wheel let the person reach everything.
 
+    # ---- page animations: each new page glides up into place; leaving a call glides it down ----
+
+    def _anim_seconds(self, base):
+        ui = get_settings().ui
+        return base / ui.animation_speed if ui.animations else 0.0
+
+    def _start_page_enter(self, distance):
+        duration = self._anim_seconds(0.26)
+        if not duration:
+            return
+        self._enter = {"start": time.monotonic(), "duration": duration, "distance": self.S(distance), "applied": 0.0}
+        if not getattr(self, "_enter_job", None):
+            self._enter_job = self.after(16, self._page_enter_tick)
+
+    def _page_enter_offset(self):
+        enter = getattr(self, "_enter", None)
+        if not enter:
+            return 0.0
+        p = min(1.0, (time.monotonic() - enter["start"]) / enter["duration"])
+        return enter["distance"] * (1 - p) ** 3          # ease-out: fast at first, then settles
+
+    def _apply_page_enter(self):
+        """Freshly drawn page items start at the current animation offset."""
+        enter = getattr(self, "_enter", None)
+        if enter:
+            offset = self._page_enter_offset()
+            self.c.move("page_enter", 0, offset)
+            enter["applied"] = offset
+
+    def _page_enter_tick(self):
+        self._enter_job = None
+        enter = getattr(self, "_enter", None)
+        if not enter:
+            return
+        offset = self._page_enter_offset()
+        self.c.move("page_enter", 0, offset - enter["applied"])
+        enter["applied"] = offset
+        if offset > 0.5:
+            self._enter_job = self.after(16, self._page_enter_tick)
+        else:
+            self.c.move("page_enter", 0, -offset)
+            self._enter = None
+
+    def animate_page_exit(self, then, distance=26):
+        """Glide the page down a little, then run `then` (used when a call ends)."""
+        duration = self._anim_seconds(0.18)
+        if not duration:
+            then()
+            return
+        start, moved = time.monotonic(), [0.0]
+
+        def tick():
+            p = min(1.0, (time.monotonic() - start) / duration)
+            target = self.S(distance) * p * p
+            self.c.move("page_enter", 0, target - moved[0])
+            moved[0] = target
+            if p < 1:
+                self.after(16, tick)
+            else:
+                then()
+        tick()
+
     def _page_key(self):
         return (self.role, self.section, self.tab,
                 getattr(self, "intake_open", None), getattr(self, "intake_step", None),
@@ -274,8 +337,10 @@ class PillwayApp(
     def _scroll_page(self, first_target):
         key = self._page_key()
         if key != self._page_scroll_key:
+            entering_call = self.call_open and not (self._page_scroll_key or (None,) * 7)[6]
             self._page_scroll_key = key
             self.page_scroll = 0
+            self._start_page_enter(28 if entering_call else 14)
         self._page_overflow = 0
         px1, py1, px2, py2 = self.panel_box()
         # the sidebar/header, the white sheet and floating buttons stay put
@@ -283,6 +348,8 @@ class PillwayApp(
         for tag in ("chrome", "sheet", "chat_fab"):
             fixed |= set(self.c.find_withtag(tag))
         items = [i for i in self.c.find_all() if i not in fixed]
+        for item in items:
+            self.c.addtag_withtag("page_enter", item)
         boxes = [self.c.bbox(i) for i in items]
         bottoms = [b[3] for b in boxes if b]
         if not bottoms:
@@ -460,6 +527,7 @@ class PillwayApp(
         else:
             self.draw_placeholder_page(self.section)
         self._scroll_page(first_target)
+        self._apply_page_enter()          # a page that is gliding in starts at its current offset
         if self.toast:
             self.draw_toast()
         if self.lang == "fr" and self.role == "patient":
@@ -523,12 +591,13 @@ class PillwayApp(
         """Show a short confirmation (instant feedback on every click)."""
         self.toast = message
         self.render()
-        self.after(1800, self._clear_toast)
+        self._toast_token += 1
+        token = self._toast_token
+        self.after(self.toast_ms(), lambda: self._clear_toast(token))
 
-    def _clear_toast(self):
-        if self.toast:
-            self.toast = ""
-            self.render()
+    def _clear_toast(self, token=None):
+        if self.toast and (token is None or token == self._toast_token):
+            self.dismiss_toast()
 
     def close_application(self):
         listener = self.call_listener

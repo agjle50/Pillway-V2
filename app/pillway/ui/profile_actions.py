@@ -136,9 +136,6 @@ class ProfileActionsMixin:
         self.profile_status = f"{profile['name']} and their chat log were deleted."
         self.render()
 
-    def delete_patient_profile(self, profile_id):
-        self.delete_profile(profile_id)
-
     def delete_all_local_data(self):
         confirmed = messagebox.askyesno(
             "Delete all local Pillway data",

@@ -16,7 +16,7 @@ from ...core.care_plan import blanks_to_fill, to_check
 from ...storage import app_state
 from ...storage.patient_store import display_name, initials
 from ..theme import (AMBER, AMBER_SOFT, BORDER, GREEN, GREEN_SOFT, INK, LIVE_GREEN, NAVY, PAGE_BG, RED,
-                     RED_SOFT, RED_TEXT, SHADOW, SURFACE_HIGH, BORDER_SOFT, TONAL, TEXT_DARK, TEXT_MUTED, WHITE)
+                     RED_SOFT, RED_TEXT, BORDER_SOFT, TONAL, TEXT_DARK, TEXT_MUTED, WHITE)
 
 
 def needs_attention_key(record):
@@ -56,7 +56,7 @@ class PharmacistDashboardMixin:
             self.rrect(x1 + self.S(20), y, x2 - self.S(20), y + self.S(50), self.S(12), fill="#e8f6ee", outline=GREEN)
             self.text(x1 + self.S(40), y + self.S(25), "All clear: no open flags and no care plans waiting.", 14, GREEN, "bold")
             y += self.S(64)
-        area = self.make_scroll(x1 + self.S(10), y, x2 - self.S(10), y2 - self.S(16), WHITE)
+        area = self.make_scroll(x1 + self.S(10), y, x2 - self.S(10), y2 - self.S(16), PAGE_BG)
         height = self._draw_tiles(area, shown, x2 - x1 - self.S(40))
         self.finish_scroll(area, height)
 
@@ -75,7 +75,7 @@ class PharmacistDashboardMixin:
         width = (x2 - x1 - gap * (len(tiles) - 1)) / len(tiles)
         for index, (label, value, colour) in enumerate(tiles):
             tx = x1 + index * (width + gap)
-            self.rrect(tx, y, tx + width, y + self.S(92), self.S(20), fill=SURFACE_HIGH, outline=SURFACE_HIGH)
+            self.rrect(tx, y, tx + width, y + self.S(92), self.S(20), fill=WHITE, outline=BORDER)
             if colour != TEXT_DARK:  # a coloured edge marks the tiles that need action
                 self.c.create_rectangle(tx + 1, y + self.S(14), tx + self.S(6), y + self.S(78), fill=colour, outline="")
             self.text(tx + self.S(22), y + self.S(36), value, 30, colour, "bold")
@@ -115,8 +115,8 @@ class PharmacistDashboardMixin:
             width = self.c.bbox(item)[2] - self.c.bbox(item)[0] + self.S(40)
             self.c.delete(item)
             primary = key is None
-            self.rrect(right - width, y, right, y + self.S(44), self.S(8), fill=RED if primary else SURFACE_HIGH,
-                       outline=RED if primary else SURFACE_HIGH, tags=tag)
+            self.rrect(right - width, y, right, y + self.S(44), self.S(8), fill=RED if primary else WHITE,
+                       outline=RED if primary else BORDER, tags=tag)
             self.text(right - width / 2, y + self.S(22), label, 13, WHITE if primary else NAVY, "bold", anchor="center", tag=tag)
             action = self.add_patient_profile if primary else (lambda k=key, v=value: self.set_dashboard_pref(**{k: v}))
             self.clickable(tag, action)

@@ -10,13 +10,12 @@ import tkinter as tk
 
 from .slim_scrollbar import SlimScrollbar
 
-from ..theme import (BORDER, FOCUS, INK, NAVY, RED, RED_DARK, RED_TEXT, SHADOW, SURFACE_HIGH, TEXT_DARK,
-                     TEXT_MUTED, WHITE)
+from ..theme import (BORDER, INK, NAVY, PAGE_BG, RED, RED_DARK, RED_TEXT, SHADOW, TEXT_DARK, TEXT_MUTED, WHITE)
 
 BUTTON_STYLES = {
     "primary": (RED, WHITE, RED),
     "outline": (WHITE, RED_TEXT, BORDER),
-    "ghost": (SURFACE_HIGH, NAVY, SURFACE_HIGH),   # Google-style "tonal" button
+    "ghost": (WHITE, NAVY, BORDER),               # quiet white button with a thin outline
     "white": (WHITE, NAVY, WHITE),                  # for use on tinted surfaces
     "dark": (INK, WHITE, INK),
     "danger": (WHITE, RED_DARK, RED_DARK),
@@ -35,7 +34,7 @@ def safe_tag(tag):
 
 
 class ScrollAreaMixin:
-    def make_scroll(self, x1, y1, x2, y2, bg=WHITE):
+    def make_scroll(self, x1, y1, x2, y2, bg=PAGE_BG):
         """Create a scrollable canvas in the box. Draw on the returned canvas, then call finish_scroll()."""
         frame = tk.Frame(self, bg=bg, bd=0, highlightthickness=0)
         canvas = tk.Canvas(frame, bg=bg, bd=0, highlightthickness=0, yscrollincrement=max(1, int(self.S(20))))
@@ -70,12 +69,6 @@ class ScrollAreaMixin:
 
     def rr(self, canvas, x1, y1, x2, y2, r, **kw):
         return self.round_box(canvas, x1, y1, x2, y2, r, **kw)
-
-    def _unused_old_rr(self, canvas, x1, y1, x2, y2, r, **kw):
-        r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-               x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-        return canvas.create_polygon(pts, smooth=True, **kw)
 
     def tx(self, canvas, x, y, text, size, color=TEXT_DARK, weight="normal", anchor="nw", width=None, tag=None):
         options = {"text": self.tr(text), "fill": color, "anchor": anchor, "font": self.font(size, weight)}
@@ -131,13 +124,29 @@ class ScrollAreaMixin:
         chat_y = self._chat_toast_y
         if self.chat_open and chat_y is not None:
             cx, y = self._chat_toast_x, chat_y
-        item = self.c.create_text(cx, y, text=self.tr(self.toast), fill=WHITE, font=self.font(13, "bold"), tags="toast")
+        close = self.S(26)                       # room on the right for the X
+        item = self.c.create_text(cx - close / 2, y, text=self.tr(self.toast), fill=WHITE, font=self.font(13, "bold"),
+                                  tags="toast")
         box = self.c.bbox(item)
         pad = self.S(16)
-        self.rrect(box[0] - pad, box[1] - self.S(8), box[2] + pad, box[3] + self.S(8), self.S(14),
+        self.rrect(box[0] - pad, box[1] - self.S(8), box[2] + pad + close, box[3] + self.S(8), self.S(14),
                    fill=INK, outline=SHADOW, tags="toast")
+        xx = box[2] + pad / 2 + close / 2
+        self.c.create_text(xx, y, text="×", fill="#b9bac6", font=self.font(16, "bold"), tags=("toast", "toast_x"))
+        self.clickable("toast_x", self.dismiss_toast)
         self.c.tag_raise("toast")
         self.c.tag_raise(item)  # the words go above their dark box
+        self.c.tag_raise("toast_x")
+
+    def toast_ms(self):
+        from config import get_settings
+        return int(get_settings().ui.toast_seconds * 1000)
+
+    def dismiss_toast(self):
+        """The X on a pop-up: close it now (no page redraw, so nothing jumps)."""
+        self._toast_token += 1
+        self.toast = ""
+        self.c.delete("toast")
 
     def flash_light(self, message):
         """Show a toast WITHOUT redrawing the page (so the chat doesn't jump back to the bottom)."""
@@ -151,10 +160,7 @@ class ScrollAreaMixin:
             if token == self._toast_token:
                 self.toast = ""
                 self.c.delete("toast")
-        self.after(1800, clear)
-
-    def focus_ring(self, canvas, x1, y1, x2, y2):
-        return self.rr(canvas, x1 - 3, y1 - 3, x2 + 3, y2 + 3, self.S(10), fill="", outline=FOCUS, width=2)
+        self.after(self.toast_ms(), clear)
 
     def section_title(self, canvas, x, y, title, subtitle=""):
         self.tx(canvas, x, y, title, 20, INK, "bold")

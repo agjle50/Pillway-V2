@@ -11,13 +11,10 @@ from config import get_settings
 
 from ...storage.chat_history import format_chat_time, local_date_label
 from ..theme import (AMBER, AMBER_SOFT, BORDER, CHAT_BG, INK, NAV_ICON, NAVY, RED, RED_SOFT, RED_TEXT, TEXT_DARK,
-                     SURFACE_HIGH, TEXT_MUTED, TEXT_SUBTLE, WHITE)
+                     TEXT_MUTED, TEXT_SUBTLE, WHITE)
 
 # Flag labels under a patient's message: (label background, label colour, icon, words). Never colour alone.
 FLAG_LABELS = {1: (RED_SOFT, RED_TEXT, "flag", "chat.shared_urgent"), 2: (AMBER_SOFT, AMBER, "alert", "chat.shared_watch")}
-SOFT_BUTTON = "#e9ecf5"     # mic button and similar quiet controls
-
-
 def shown_text(message, lang):
     """A message in the patient's current language (its translation when there is one)."""
     if message.get("role") == "sarah" and message.get("lang", "en") != lang and message.get(f"text_{lang}"):
@@ -92,7 +89,7 @@ class ChatMixin:
         if self.patient_id in self.service.busy:
             self._draw_avatar(canvas, self.S(30), y + self.S(24))
             self.rr(canvas, self.S(58), y, self.S(58) + self.S(250), y + self.S(48), self.S(24),
-                    fill=SURFACE_HIGH, outline=SURFACE_HIGH)
+                    fill=WHITE, outline=BORDER)
             self.tx(canvas, self.S(80), y + self.S(24), self.t("chat.typing"), 15, TEXT_MUTED, anchor="w")
             y += self.S(64)
         return y + self.S(10)
@@ -121,7 +118,7 @@ class ChatMixin:
             fill, ink, meta, outline = NAVY, WHITE, NAV_ICON, NAVY
         else:
             x1 = self.S(58)
-            fill, ink, meta, outline = SURFACE_HIGH, TEXT_DARK, TEXT_SUBTLE, SURFACE_HIGH
+            fill, ink, meta, outline = WHITE, TEXT_DARK, TEXT_SUBTLE, BORDER
             if show_avatar:
                 self._draw_avatar(canvas, self.S(30), y + self.S(22))
         inner_w = bubble_w - 2 * pad
@@ -199,10 +196,10 @@ class ChatMixin:
     def _draw_input(self, x1, x2, input_y, input_h):
         left, right = x1 + self.S(28), x2 - self.S(28)
         # Google-style search-bar message box: tinted pill, navy outline while typing
-        self.rrect(left, input_y, right, input_y + input_h, self.S(8), fill=SURFACE_HIGH, outline=BORDER,
+        self.rrect(left, input_y, right, input_y + input_h, self.S(8), fill=WHITE, outline=BORDER,
                    width=self.S(2), tags="chat_input_box")
         entry = tk.Entry(self, relief="flat", bd=0, font=self.font(17), fg=TEXT_DARK, insertbackground=INK,
-                         highlightthickness=0, bg=SURFACE_HIGH)
+                         highlightthickness=0, bg=WHITE)
         entry.insert(0, self.chat_draft or self.chat_placeholder)
         if not self.chat_draft:
             entry.configure(fg=TEXT_MUTED)
@@ -218,10 +215,8 @@ class ChatMixin:
         r = self.S(23)
         mic_x, send_x = right - self.S(88), right - self.S(34)
         if get_settings().patient.voice_input:
-            voice_active = getattr(self, "voice_typing_active", False)
-            mic_bg = RED if voice_active else WHITE
-            self.c.create_oval(mic_x - r, mid - r, mic_x + r, mid + r, fill=mic_bg, outline="", tags="chat_mic")
-            self.draw_icon("mic", mic_x, mid, self.S(20), WHITE if voice_active else NAVY, "chat_mic", bg=mic_bg)
+            self._chat_mic_pos = (mic_x, mid, r)
+            self._draw_chat_mic()
             self.clickable("chat_mic", self.voice_typing)
         busy = self.patient_id in self.service.busy
         send_bg = TEXT_SUBTLE if busy else RED

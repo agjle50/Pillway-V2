@@ -88,10 +88,6 @@ def lock_voice(state, lang):
     threading.Thread(target=work, daemon=True).start()
 
 
-def prepare_fillers(lang):
-    """Kept for older callers: fillers are now voiced by lock_voice() with the call's own voice."""
-
-
 # Seconds the mic stays closed after Sarah stops talking. Windows' recognizer reports sentences
 # late (after it decides you stopped talking), so it needs a longer tail than Whisper/Vosk.
 ECHO_TAIL_SECONDS = 0.8
@@ -188,6 +184,7 @@ class CallAudioMixin:
                                               transcribe=transcribe)
         self.call_listener.language = self.lang
         self.call_listener.extra_words = [m.get("name", "") for m in (getattr(self, "record", None) or {}).get("medications", [])]
+        self.call_listener.watch_while_muted = get_settings().call.interrupt_enabled
         self.call_listener.start()
         self.call_state["mic_open"] = True   # a new listener starts unmuted
         debug_log.log("call", "listener started", engine=get_settings().call.speech_to_text_engine,
@@ -206,6 +203,9 @@ class CallAudioMixin:
                 event, value = self.call_events.get_nowait()
             except queue.Empty:
                 break
+            if event == "echo_level":
+                self._watch_for_interrupt(value)
+                continue
             if event in ("level", "partial", "final") and not mic_open:
                 # captured while Sarah was talking (or muted): her own voice, never the patient's turn
                 if event == "final" and value:
@@ -230,9 +230,12 @@ class CallAudioMixin:
                 debug_log.log("speech", "status", text=debug_log.snippet(value))
             elif event == "state":
                 debug_log.log("speech", f"recognizer {value}")
+            elif event == "partial" and value and not state["muted"]:
+                self._set_live_words(value)
             elif event == "final" and value and not state["muted"]:
                 debug_log.log("call", "heard (used)", text=debug_log.snippet(value))
                 state["heard"].append(value)
+                self._set_live_words(" ".join(state["heard"]))   # stays until the message is saved
             elif event == "error":
                 debug_log.log("speech", "ERROR", text=debug_log.snippet(value))
                 error = str(value)
@@ -262,10 +265,96 @@ class CallAudioMixin:
         self._call_poll_job = self.after(75, self._tick_call)
 
     def _update_call_widgets(self):
-        """Animate your voice meter, Sarah's mouth, the 'can't hear you' card and the timer."""
+        """Animate the equalizer, Sarah's mouth, the live captions, the call notice and the timer."""
+        self._advance_reveal()
+        self._update_captions()
         self._draw_call_wave()
         self._update_silence_popup()
         self.c.itemconfigure("call_timer", text=self._call_clock())
+
+    # ---- interrupting Sarah ----------------------------------------------------------------------
+
+    def _watch_for_interrupt(self, level):
+        """Called with the mic loudness while Sarah talks. If the patient talks over her for a moment,
+        she stops at once. Her own voice coming back through the speakers is learned first (a slowly
+        fading peak), so only a voice clearly louder than that counts."""
+        state = self.call_state
+        settings = get_settings().call
+        if not settings.interrupt_enabled or state.get("muted") or not state.get("sarah_speaking"):
+            return
+        now = time.monotonic()
+        threshold = max(0.10, state.get("echo_peak", 0.0) * 1.6) / settings.interrupt_sensitivity
+        if state.get("sarah_audio"):
+            started = state.setdefault("audio_started", now)
+            if now - started < 0.5:                 # still learning how loud her echo is
+                state["echo_peak"] = max(state.get("echo_peak", 0.0), level)
+                return
+            if level < threshold:                   # keep following her echo, never the patient's voice
+                state["echo_peak"] = max(state.get("echo_peak", 0.0) * 0.995, level)
+        if level >= threshold:
+            since = state.setdefault("talking_over_since", now)
+            if now - since >= settings.interrupt_after_seconds:
+                self.interrupt_sarah()
+        elif level < threshold * 0.7:
+            state.pop("talking_over_since", None)
+
+    def interrupt_sarah(self):
+        state = self.call_state
+        debug_log.log("call", "patient interrupted Sarah: stopping her now")
+        state["speak_token"] = state.get("speak_token", 0) + 1     # her callbacks no longer count
+        stop_speaking()
+        state.update(sarah_speaking=False, sarah_audio=False, speaking_filler=False, deaf_until=0.0,
+                     voice_queue=[])
+        for key in ("talking_over_since", "audio_started", "echo_peak"):
+            state.pop(key, None)
+        reveal = state.get("reveal")
+        if reveal:
+            reveal["frozen"] = True                 # the captions keep only what she actually said
+        listener = getattr(self, "call_listener", None)
+        if listener is not None:
+            listener.take_preroll = True            # keep the words they said while cutting in
+        apply_mic_gate(self)
+
+    # ---- live words -----------------------------------------------------------------------------
+
+    def _set_live_words(self, text):
+        state = self.call_state
+        old = state.get("partial", "").split()
+        new = text.split()
+        times = state.get("partial_times", [])
+        same = 0                                    # words that didn't change keep their old timing
+        while same < min(len(old), len(new)) and old[same].lower() == new[same].lower():
+            same += 1
+        state["partial"], state["partial_times"] = text, times[:same]
+        state["partial_count"] = sum(1 for m in self.call_caption_lines() if m["role"] == "patient")
+
+    def _reveal_add(self, message_id):
+        state = self.call_state
+        reveal = state.get("reveal")
+        if not reveal or reveal.get("frozen") or reveal.get("words", 0) >= 10 ** 6:
+            reveal = state["reveal"] = {"ids": [], "words": 0.0, "times": {}}
+        reveal["ids"].append(message_id)
+        if not get_settings().call.live_captions:
+            reveal["words"] = 10 ** 6
+
+    def _advance_reveal(self):
+        """Sarah's words appear at her speaking speed while her voice is actually playing."""
+        state = self.call_state
+        now = time.monotonic()
+        dt, state["reveal_tick"] = now - state.get("reveal_tick", now), now
+        reveal = state.get("reveal")
+        if not reveal or reveal.get("frozen"):
+            return
+        speed = get_settings().call.caption_words_per_second
+        reveal.setdefault("since", now)
+        if state.get("sarah_audio"):
+            reveal["played"] = True
+            reveal["words"] += speed * dt
+        elif (not state.get("speaker_enabled") or not state.get("voice")
+              or (not reveal.get("played") and now - reveal["since"] > 2.0)):
+            reveal["words"] += speed * 1.5 * dt      # no sound (or it's very late): reading pace
+        if not state.get("sarah_audio"):
+            state.pop("audio_started", None)
 
     def _connect_prewarm(self):
         """Let the conversation service start voicing Sarah's reply the moment the AI has written it,
@@ -318,6 +407,7 @@ class CallAudioMixin:
                               speaker="on" if self.call_state.get("speaker_enabled") else "off",
                               text=debug_log.snippet(message["text"]))
                 new.append(message["text"])
+                self._reveal_add(message["id"])
         if new and self.call_state.get("waiting_since"):
             debug_log.log("call", "reply ready", after=f"{time.monotonic() - self.call_state['waiting_since']:.1f}s")
             self.call_state["waiting_since"] = None
@@ -369,6 +459,9 @@ class CallAudioMixin:
             state["sarah_audio"] = False
             state["deaf_until"] = time.monotonic() + tail
             state["sarah_speaking"] = False
+            reveal = state.get("reveal")
+            if reveal and not reveal.get("frozen"):
+                reveal["words"] = 10 ** 6              # finished speaking: show every word
             # the tick reopens the mic once the echo tail has passed (unless the patient muted)
             debug_log.log("voice", "finished", reply=token, seconds=round(time.monotonic() - started, 1),
                           mic_back_in=f"{tail}s")
@@ -443,7 +536,15 @@ class CallAudioMixin:
 
     def close_call_preview(self):
         state = getattr(self, "call_state", None) or {}
-        self._stop_call_input()
+        self._stop_call_input()          # sound and mic stop at once; the screen then glides away
+        animate = getattr(self, "animate_page_exit", None)
+        if animate and state and not state.get("closing"):
+            state["closing"] = True
+            animate(lambda: self._finish_close_call(state))
+            return
+        self._finish_close_call(state)
+
+    def _finish_close_call(self, state):
         if state.get("started"):
             debug_log.log("call", "call ended", seconds=int(time.monotonic() - state["started"]))
         if state.get("session_id") and hasattr(self, "service"):

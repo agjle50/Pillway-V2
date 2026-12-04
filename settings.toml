@@ -150,6 +150,21 @@ demo_password = "demo"
 
 
 # -----------------------------------------------------------------------------
+#  [ui]  Pop-ups and animations.
+# -----------------------------------------------------------------------------
+[ui]
+# How long the small pop-up messages ("Saved", "Sarah couldn't reply…") stay before closing on their own.
+# Every pop-up also has an X to close it right away.
+toast_seconds = 2.5
+# How long the call notices ("We can't hear you", "You're on mute") stay before closing on their own.
+call_notice_seconds = 6
+# Smooth animations (page fade-ins, call start/end, equalizers, words appearing). false = instant.
+animations = true
+# 1.0 = normal speed, 2.0 = twice as fast, 0.5 = half speed.
+animation_speed = 1.0
+
+
+# -----------------------------------------------------------------------------
 #  [patient]  What the patient sees.
 # -----------------------------------------------------------------------------
 [patient]
@@ -228,6 +243,26 @@ microphone_device = ""
 listening_mode = "continuous"
 # How jumpy the green voice meter is. 1.0 = normal, 2.0 = more sensitive.
 voice_meter_sensitivity = 1.0
+
+# ---- Interrupting Sarah ----
+# true = start talking while Sarah speaks and she stops at once (like a real call).
+interrupt_enabled = true
+# How easily your voice cuts her off. 1.0 = normal; lower it (0.6) if her own voice through loud
+# speakers stops her by mistake (headphones avoid that completely); raise it (1.5) for a quiet voice.
+interrupt_sensitivity = 1.0
+# You must talk for at least this long (seconds) to cut her off, so a cough or "mm-hm" doesn't.
+interrupt_after_seconds = 0.35
+
+# ---- Live words on screen ----
+# true = Sarah's words appear one by one as she says them (with a small fade-in).
+live_captions = true
+# How fast her words appear (words per second); 2.7 matches her normal speaking speed.
+caption_words_per_second = 2.7
+# true = your words appear on screen while you are still talking (then are replaced by the final,
+# most accurate version when you stop).
+live_transcript = true
+# How often the live words are updated while you talk (seconds). Lower = snappier, uses more CPU.
+live_transcript_every_seconds = 0.6
 
 # ---- Sarah's voice ----
 # A short breath (seconds) between paragraphs, e.g. before "Oh, and by the way...". 0 = no pause.

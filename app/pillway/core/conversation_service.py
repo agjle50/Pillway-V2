@@ -58,9 +58,21 @@ QUESTION_WORDS = {
 
 
 def last_question(reply):
-    """The last sentence of a reply that asks something (where Sarah's actual question is)."""
-    questions = re.findall(r"[^.?!\n]*\?", reply or "")
-    return questions[-1].strip() if questions else ""
+    """The part of a reply where Sarah asks: the last paragraph with a question mark in it.
+    (A whole paragraph, not one sentence: "Do you check your sugar? If so, what was it?" puts the
+    topic in the first question and only "what was it" in the last one.)"""
+    paragraphs = [p for p in re.split(r"\n\s*\n", reply or "") if "?" in p]
+    return " ".join(paragraphs[-1].split()) if paragraphs else ""
+
+
+def plausible_correction(said, heard_as):
+    """The AI's reading of a voice message, but only if it is a CORRECTION of misheard words, never an
+    expansion: "no" must stay "no", not become "No, I haven't eaten any lentils"."""
+    heard_as = " ".join((heard_as or "").split())
+    said_words, heard_words = len((said or "").split()), len(heard_as.split())
+    if not heard_as or heard_words > max(said_words + 2, said_words * 1.5):
+        return said
+    return heard_as
 
 
 def asks_about(reply, question_id):
@@ -108,7 +120,6 @@ class ConversationService:
         she greets them, says back ONLY what's known (questionnaire + pharmacy file), and asks
         whether anything has changed. Returns True if she spoke.
         """
-        from .. import debug_log
         from .patient_summary import intake_summary
         spoke = [False]
 
@@ -137,7 +148,6 @@ class ConversationService:
 
         Returns (record, errors). If errors is not empty nothing was saved (show them on the form).
         """
-        from .. import debug_log
         clean, errors = intake.validate(form, lang)
         if errors:
             debug_log.log("intake", "questionnaire has problems", fields=",".join(sorted(errors)))
@@ -167,7 +177,6 @@ class ConversationService:
         """Translate Sarah's recent messages (and their quick replies) into `lang` (BUG FIX: after
         switching to French the chat stayed in English). The original text is kept; the translation
         is stored as text_fr / quick_fr (or _en) and shown instead. Returns how many were translated."""
-        from .. import debug_log
         record = self.store.load(patient_id)
         todo = [m for m in record["messages"][-limit:] if m["role"] == "sarah"
                 and m.get("lang", "en") != lang and not m.get(f"text_{lang}")]
@@ -242,7 +251,6 @@ class ConversationService:
         if self.check_in_ready_for_plan(record):
             # The patient left after answering the key questions: draft the plan anyway, so the
             # pharmacist always gets it on the dashboard.
-            from .. import debug_log
             debug_log.log("careplan", "patient left after the key questions: drafting the care plan", patient=patient_id)
             kind = next((s.get("kind", "CHAT") for s in record["sessions"] if s["id"] == session_id), "CHAT")
 
@@ -299,11 +307,6 @@ class ConversationService:
     def _returning_greeting(record, previous):
         first_name = record.get("profile", {}).get("first_name") or ""
         is_french = record.get("language") == "fr"
-        kind = (
-            "un appel" if previous.get("kind") == "CALL" else "un clavardage"
-        ) if is_french else (
-            "a phone call" if previous.get("kind") == "CALL" else "a chat"
-        )
         timestamp = previous.get("at", "")
         try:
             last_contact = datetime.fromisoformat(timestamp)
@@ -736,7 +739,7 @@ class ConversationService:
             return self._scripted_turn(patient_id, text, layer1, message_id, channel, on_update)
 
         # The AI's best reading of a speech-to-text message gets the same word-list safety check.
-        heard = talk.get("heard_as") or text
+        heard = plausible_correction(text, talk.get("heard_as"))
         if heard.strip().lower() != text.strip().lower():
             second = check_message(heard, extra_words=record.get("custom_flag_words", []))
             if second.is_alert and (not layer1.is_alert or (second.tier or 9) < (layer1.tier or 9)):
@@ -814,7 +817,6 @@ class ConversationService:
             if (last and last in known and last not in convo["answers"] and last not in reported
                     and not talk.get("small_talk") and not talk.get("medication_question")):
                 talk.setdefault("answered", []).append({"id": last, "value": heard.strip()})
-                from .. import debug_log
                 debug_log.log("checkin", "answer recorded by the safety net (AI didn't report it)", question=last)
             for item in talk.get("answered", []):
                 qid, value = item["id"].strip(), (item.get("value") or heard).strip()
@@ -1138,7 +1140,6 @@ class ConversationService:
     def make_care_plan(self, patient_id, channel="chat"):
         record = self.store.load(patient_id)
         if self.too_little_to_plan(record):
-            from .. import debug_log
             debug_log.log("careplan", "too little information for a care plan: pharmacist asked to call instead")
 
             def instead(record):
@@ -1153,7 +1154,6 @@ class ConversationService:
             try:
                 lifestyle, source = self.brain.care_plan_lifestyle(self.store.load(patient_id))
             except Exception as error:   # never lose the check-in over the AI: the backup rules write it
-                from .. import debug_log
                 debug_log.log("careplan", "AI care plan failed: backup rules used", error=f"{type(error).__name__}: {error}")
                 lifestyle, source = self.brain.demo.care_plan_lifestyle(self.store.load(patient_id)), "offline"
 

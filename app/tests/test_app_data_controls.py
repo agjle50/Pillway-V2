@@ -190,6 +190,7 @@ class AppDataControlTests(unittest.TestCase):
                 _update_call_widgets=Mock(),
                 _tick_call=Mock(),
                 after=Mock(return_value="poll-job"),
+                _set_live_words=Mock(), _reveal_add=Mock(), _watch_for_interrupt=Mock(),
             )
 
             PillwayApp._tick_call(app)
@@ -216,6 +217,7 @@ class AppDataControlTests(unittest.TestCase):
         app = SimpleNamespace(
             call_state={"spoken": set(), "speaker_enabled": False},
             call_caption_lines=Mock(return_value=[message]),
+            _reveal_add=Mock(),
             lang="en",
             call_listener=None,
             _background_errors=[],
@@ -245,6 +247,7 @@ class AppDataControlTests(unittest.TestCase):
             chat_focus_requested=False,
             render=Mock(),
             _poll_voice_typing=Mock(),
+            _start_chat_mic_animation=Mock(),
             after=Mock(return_value="voice-poll"),
             t=lambda key: key,
         )
@@ -294,7 +297,10 @@ class AppDataControlTests(unittest.TestCase):
                 pass
 
             def icursor(self, index):
-                self.cursor = index
+                self.cursor = len(self.value) if index == "end" else index
+
+            def xview_moveto(self, _fraction):
+                pass
 
             def focus_set(self):
                 pass
@@ -322,6 +328,7 @@ class AppDataControlTests(unittest.TestCase):
             after=Mock(return_value="voice-poll"),
         )
         app._insert_voice_text = lambda text: PillwayApp._insert_voice_text(app, text)
+        app._show_voice_preview = lambda text, final=False: PillwayApp._show_voice_preview(app, text, final)
 
         PillwayApp._poll_voice_typing(app)
 
@@ -383,6 +390,7 @@ class AppDataControlTests(unittest.TestCase):
             _cancel_checkup_animation=Mock(),
             _stop_call_input=Mock(),
         )
+        app._finish_close_call = lambda state: PillwayApp._finish_close_call(app, state)
 
         PillwayApp.checkup_choice(app, "Call")
 

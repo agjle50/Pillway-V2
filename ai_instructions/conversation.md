@@ -145,7 +145,7 @@ Answer ONLY with JSON in this exact shape, nothing before or after it:
 
 ```
 {{"reply": "what you say to them",
- "heard_as": "your best reading of what the patient said",
+ "heard_as": "only if speech recognition misheard: the same words with the misheard ones fixed, else empty",
  "answered": [{{"id": "diet", "value": "short summary of their answer, e.g. 'no' or '142/90 this morning'"}}],
  "asking": "the checklist id ONLY if your question in this reply IS that checklist item; null for a follow-up, small talk or anything else",
  "small_talk": false,

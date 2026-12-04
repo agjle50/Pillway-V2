@@ -6,7 +6,9 @@ Called by: ui/patient/dashboard.py.
 
 from ..theme import (
     BORDER,
+    BORDER_SOFT,
     INK,
+    RADIUS,
     RED,
     TEXT_DARK,
     TEXT_MUTED,
@@ -27,19 +29,19 @@ class MedicationsMixin:
             self._add_prescription_button(cx, cy, min(self.S(440), x2 - x1))
             return
         self.list_header(x1, x2, y, self.t("meds.on_file"))
-        y += self.S(40)
-        for med in meds:
-            self.text(x1 + self.S(6), y + self.S(30), f"{med['name']} {med.get('dose', '')}".strip(), 20, INK)
-            self.text(x1 + self.S(6), y + self.S(55), f"{med.get('frequency', '')}  ·  {med.get('indication', '')}",
-                      13, TEXT_MUTED)
-            y += self.S(76)
-            self.c.create_line(x1, y, x2, y, fill=BORDER)
-        for name in self.prescriptions:
-            self.text(x1 + self.S(6), y + self.S(30), name, 20, INK)
-            self.text(x1 + self.S(6), y + self.S(55), "Prescription added today", 13, TEXT_MUTED)
-            y += self.S(76)
-            self.c.create_line(x1, y, x2, y, fill=BORDER)
-        self._add_prescription_button((x1 + x2) / 2, y + self.S(24), min(self.S(360), x2 - x1))
+        y += self.S(52)
+        rows = [(f"{m['name']} {m.get('dose', '')}".strip(), f"{m.get('frequency', '')}  ·  {m.get('indication', '')}")
+                for m in meds] + [(name, "Prescription added today") for name in self.prescriptions]
+        row_h = self.S(76)
+        # one white rounded card for the whole list, rows split by soft lines
+        self.rrect(x1, y, x2, y + row_h * len(rows), self.S(RADIUS), fill=WHITE, outline=BORDER)
+        for number, (title, sub) in enumerate(rows):
+            self.text(x1 + self.S(22), y + self.S(28), title, 19, INK)
+            self.text(x1 + self.S(22), y + self.S(53), sub, 13, TEXT_MUTED)
+            y += row_h
+            if number < len(rows) - 1:
+                self.c.create_line(x1 + self.S(22), y, x2 - self.S(22), y, fill=BORDER_SOFT)
+        self._add_prescription_button((x1 + x2) / 2, y + self.S(28), min(self.S(360), x2 - x1))
 
     def _add_prescription_button(self, cx, top, width):
         bh = self.S(62)
