@@ -205,6 +205,7 @@ class SweepFixTests(unittest.TestCase):
         self.service.submit_intake("maria", GOOD_FORM)
         self.service.accept_consent("maria")
         self.service.start_check_in("maria")
+        self.service.handle_message("maria", "sure")
         self.service.handle_message("maria", "no changes")
 
     def test_answer_plus_medication_question_does_not_leave_the_question_held(self):

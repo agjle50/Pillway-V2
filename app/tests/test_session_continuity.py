@@ -126,7 +126,12 @@ class ResumeCheckInTests(unittest.TestCase):
         call_id = self.service.start_session("maria", "CALL")
         record = self.store.load("maria")
         said = [m for m in record["messages"] if m.get("session_id") == call_id]
-        self.assertEqual(record["conversation"]["stage"], "questions")      # NOT "done"
+        self.assertEqual(record["conversation"]["stage"], "ready")          # NOT "done"
+        self.assertIn("Want to finish our check-in?", said[-1]["text"])     # she asks first
+        self.assertNotIn("?", said[-1]["text"].split("check-in?")[1])        # ...and nothing else yet
+        record = self.service.handle_message("maria", "sure", "call")
+        said = [m for m in record["messages"] if m.get("session_id") == call_id]
+        self.assertEqual(record["conversation"]["stage"], "questions")
         self.assertIsNone(record.get("care_plan"))
         second = question_list(record)[1]
         self.assertEqual(said[-1]["channel"], "call")

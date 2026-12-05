@@ -59,7 +59,7 @@ class LiveAIPathTests(unittest.TestCase):
     def test_good_ai_reply_is_used_and_name_restored(self):
         sdk = FakeSDK(chat=GOOD_CHAT, flag=NO_FLAG)
         service = live_service(sdk)
-        for text in ["hi", "no changes", "I eat pretty well"]:
+        for text in ["hi", "sure", "no changes", "I eat pretty well"]:
             record = service.handle_message("maria", text)
         last = record["messages"][-1]
         self.assertEqual(last["source"], "ai")
@@ -72,13 +72,13 @@ class LiveAIPathTests(unittest.TestCase):
     def test_broken_json_is_retried(self):
         sdk = FakeSDK(chat=["not json at all", GOOD_CHAT], flag=NO_FLAG)
         service = live_service(sdk)
-        for text in ["hi", "no changes", "I eat pretty well"]:
+        for text in ["hi", "sure", "no changes", "I eat pretty well"]:
             record = service.handle_message("maria", text)
         self.assertEqual(record["messages"][-1]["source"], "ai")
 
     def test_network_failure_falls_back_to_offline_demo(self):
         service = live_service(FakeSDK(fail=True))
-        for text in ["hi", "no changes", "I eat pretty well"]:
+        for text in ["hi", "sure", "no changes", "I eat pretty well"]:
             record = service.handle_message("maria", text)
         self.assertEqual(record["messages"][-1]["source"], "offline")
         record = service.handle_message("maria", "my foot doesn't hurt")
@@ -90,7 +90,7 @@ class LiveAIPathTests(unittest.TestCase):
         bad = json.dumps({"advice": "You should stop taking your metformin until the dizziness passes.",
                           "possible_issues": [], "summary_updates": []})
         service = live_service(FakeSDK(chat=bad, flag=NO_FLAG))
-        for text in ["hi", "no changes", "I eat pretty well"]:
+        for text in ["hi", "sure", "no changes", "I eat pretty well"]:
             record = service.handle_message("maria", text)
         last = record["messages"][-1]["text"]
         self.assertNotIn("stop taking", last)
