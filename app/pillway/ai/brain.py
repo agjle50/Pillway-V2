@@ -138,7 +138,9 @@ def patient_context(record, limit=8):
         None,
     )
     current_messages = (
-        [message for message in record["messages"] if message.get("session_id") == session_id]
+        # "unsaid": a call reply dropped before Sarah said it (the patient talked on): never heard
+        [message for message in record["messages"] if message.get("session_id") == session_id
+         and not message.get("unsaid")]
         if session_id else [
             message for message in record["messages"] if not message.get("session_id")
         ][-limit:]

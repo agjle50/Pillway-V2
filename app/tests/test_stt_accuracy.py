@@ -151,6 +151,26 @@ class ShortWindowTests(unittest.TestCase):
             self.assertIsNone(wi._window_frames(29.5, call))          # nearly 30 s -> full sheet
             self.assertIsNone(wi._window_frames(2.0, SimpleNamespace(whisper_window_seconds=0)))
 
+    def test_repeats_are_cut_out(self):
+        from pillway.voice import whisper_input as wi
+        self.assertEqual(wi._collapse_repeats("Not yet. Not yet."), "Not yet.")
+        self.assertEqual(wi._collapse_repeats("I think so. I think so. I think so."), "I think so.")
+        self.assertEqual(wi._collapse_repeats("so so so tired"), "so so tired")
+        self.assertEqual(wi._collapse_repeats("Yeah, yeah."), "Yeah, yeah.")       # real speech stays
+        self.assertEqual(wi._collapse_repeats("My feet are numb."), "My feet are numb.")
+
+    def test_stutter_is_cut_without_listening_again(self):
+        from pillway.voice import whisper_input as wi
+        calls = []
+
+        def once(model, audio, lang, prompt, beam, temperature, call):
+            calls.append(1)
+            return "Not yet. Not yet.", -0.2
+        with unittest.mock.patch.object(wi, "_decode_once", side_effect=once), \
+                unittest.mock.patch.object(wi, "_hook_window", return_value=True):
+            text, _ = wi._decode(None, [0.0] * 16000, "en", "", 1, 0.0)
+        self.assertEqual((text, len(calls)), ("Not yet.", 1))       # no slow second listen
+
     def test_stutter_falls_back_to_full_window(self):
         from pillway.voice import whisper_input as wi
         seen = []
@@ -158,8 +178,12 @@ class ShortWindowTests(unittest.TestCase):
         def once(model, audio, lang, prompt, beam, temperature, call):
             seen.append(getattr(wi._window, "frames", None))
             return ("Not yet. Not yet." if seen[-1] else "Not really."), -0.2
+        from types import SimpleNamespace
+        settings = SimpleNamespace(call=SimpleNamespace(whisper_window_seconds=10.0, whisper_repeats_full_recheck=True,
+                                                        whisper_no_speech_threshold=0.6))
         with unittest.mock.patch.object(wi, "_decode_once", side_effect=once), \
-                unittest.mock.patch.object(wi, "_hook_window", return_value=True):
+                unittest.mock.patch.object(wi, "_hook_window", return_value=True), \
+                unittest.mock.patch("config.get_settings", return_value=settings):
             text, _ = wi._decode(None, [0.0] * 16000, "en", "", 1, 0.0)
         self.assertEqual(text, "Not really.")
         self.assertEqual(seen, [1000, None])

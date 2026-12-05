@@ -191,6 +191,7 @@ class AppDataControlTests(unittest.TestCase):
                 _tick_call=Mock(),
                 after=Mock(return_value="poll-job"),
                 _set_live_words=Mock(), _reveal_add=Mock(), _caption_span=Mock(return_value=None), _watch_for_interrupt=Mock(),
+                call_caption_lines=lambda: [],
             )
 
             PillwayApp._tick_call(app)

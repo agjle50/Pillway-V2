@@ -316,6 +316,12 @@ whisper_vad_filter = false
 # a longer window automatically, and if Whisper repeats itself it listens again with the full 30 s.
 # 0 = always the full 30 s (the old, slower way).
 whisper_window_seconds = 10.0
+# If Whisper repeats itself ("not yet not yet"): false = just cut the repeat out (instant);
+# true = listen again with the full 30 s (slow: several seconds on an ordinary laptop).
+whisper_repeats_full_recheck = false
+# true = also load the other language's model (EN/FR) in the background, so switching language
+# mid-call is instant. false = load it only when you switch (it slows the first answer of a call).
+whisper_preload_other_language = false
 # How hard the quick model double-checks the LIVE words (1 = fastest, which is right for a preview).
 whisper_preview_beam_size = 1
 # Audio kept from just BEFORE you started talking (seconds), so your first word isn't clipped.
@@ -372,6 +378,9 @@ echo_settle_seconds = 0.25
 # Sarah waits for you to finish (and for your words to be written down) before she answers, but
 # never longer than this (seconds), in case something got stuck.
 turn_max_wait_seconds = 8.0
+# true = if you say more before Sarah has started answering, her answer is dropped and she answers
+# everything you said together (instead of two answers back to back, the first one out of date).
+drop_unsaid_replies = true
 
 # ---- Live words on screen ----
 # true = Sarah's words appear one by one as she says them (with a small fade-in).
@@ -382,6 +391,11 @@ caption_words_per_second = 2.7
 # false = they appear at caption_words_per_second instead. (The computer's own voice can't report
 # where it is, so it always uses caption_words_per_second.)
 captions_follow_voice = true
+# The fastest Sarah's words may ever appear (words per second), even if the voice says it is further
+# along. Stops a whole sentence popping up at once. She speaks about 2.7 a second.
+caption_max_words_per_second = 5.0
+# How fast YOUR words appear one by one once they are written down (words per second; 0 = all at once).
+you_caption_words_per_second = 9.0
 # true = your words appear on screen while you are still talking (then are replaced by the final,
 # most accurate version when you stop).
 live_transcript = true

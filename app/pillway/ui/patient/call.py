@@ -234,6 +234,7 @@ class CallMixin:
         state = self.call_state
         lines = self.call_caption_lines()
         patients = sum(1 for m in lines if m["role"] == "patient")
+        preview_words = len(state.get("partial", "").split())    # read before the preview is cleared
         if state.get("partial") and patients > state.get("partial_count", 0):
             state["partial"] = ""                 # the real message has arrived: the preview is done
         items = []
@@ -248,10 +249,31 @@ class CallMixin:
                 before += len(words)
                 times = reveal.setdefault("times", {}).setdefault(message["id"], [])
                 words = words[:count]
+            elif message["role"] == "patient" and lines and message is lines[-1]:
+                # your own words also appear one by one (they used to pop up all at once)
+                count = self._you_words_due(message["id"], len(words), preview_words)
+                times = state["you_reveal"][message["id"]][2]
+                words = words[:count]
             items.append(("you" if message["role"] == "patient" else "sarah", words, times, message.get("tier")))
         if state.get("partial"):
             items.append(("you", state["partial"].split(), state.setdefault("partial_times", []), None))
         return [item for item in items if item[1]][-2:]
+
+    def _you_words_due(self, message_id, total, preview_words=0):
+        """How many of the patient's just-written-down words to show by now: the words the live
+        preview already showed straight away, the rest one by one at you_caption_words_per_second."""
+        state = self.call_state
+        shown = state.setdefault("you_reveal", {})
+        if message_id not in shown:
+            shown.clear()                            # only the newest answer is animated
+            now = time.monotonic()
+            already = min(total, preview_words)      # words already on screen don't fade in again
+            shown[message_id] = (now, already, [now - 10.0] * already)
+        since, already, _times = shown[message_id]
+        speed = float(getattr(get_settings().call, "you_caption_words_per_second", 9.0))
+        if speed <= 0:
+            return total
+        return min(total, already + 1 + int((time.monotonic() - since) * speed))
 
     def _update_captions(self):
         state = self.call_state
@@ -380,7 +402,8 @@ class CallMixin:
 
     def call_caption_lines(self):
         session = self.call_state.get("session_id")
-        return [m for m in self.record["messages"] if m.get("session_id") == session and m.get("channel") == "call"]
+        return [m for m in self.record["messages"] if m.get("session_id") == session and m.get("channel") == "call"
+                and not m.get("unsaid")]
 
     def speech_recognition_disabled(self):
         settings = get_settings()

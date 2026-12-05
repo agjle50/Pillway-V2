@@ -141,6 +141,46 @@ def turn_max_wait():
         return 8.0
 
 
+def drop_unsaid_reply(self):
+    """Before sending more words: forget Sarah's reply to the patient's last words if she hasn't
+    started saying it (it's out of date now). Returns True when the new words must wait a moment,
+    because that reply is still being written by the AI (it is dropped the moment it lands)."""
+    state = self.call_state
+    if not getattr(get_settings().call, "drop_unsaid_replies", True):
+        return False
+    if state.get("reply_in_flight"):
+        if time.monotonic() - state["reply_in_flight"] < turn_max_wait():
+            return True                                   # wait for it, then drop it
+        return False
+    store = getattr(self, "store", None)
+    if store is not None:
+        self.record = store.load(self.patient_id)
+    queued = [item[0] for item in state.get("voice_queue", []) if isinstance(item, tuple)]
+    spoken = state.setdefault("spoken", set())
+    unsaid = queued + [m["id"] for m in self.call_caption_lines()
+                       if m["role"] == "sarah" and m["id"] not in spoken and not m.get("unsaid")]
+    if not unsaid:
+        return False
+    debug_log.log("call", "dropped Sarah's unsaid reply (the patient said more first)", replies=len(unsaid))
+    state["voice_queue"] = [item for item in state.get("voice_queue", []) if not isinstance(item, tuple)]
+    spoken.update(unsaid)
+    state.pop("reply_held_since", None)
+    reveal = state.get("reveal")
+    if reveal:
+        reveal["ids"] = [i for i in reveal.get("ids", []) if i not in unsaid]
+    wanted = set(unsaid)
+
+    def mark(record):
+        for message in record["messages"]:
+            if message["id"] in wanted:
+                message["unsaid"] = True        # hidden from the captions and from the AI's memory
+    if store is not None:
+        self.record = store.update(self.patient_id, mark) or store.load(self.patient_id)
+    else:
+        mark(self.record)
+    return False
+
+
 def apply_mic_gate(app):
     """Open or close the call microphone to match mic_should_listen(); logs every change."""
     state = app.call_state
@@ -286,9 +326,13 @@ class CallAudioMixin:
             now = time.monotonic()
             since = state.setdefault("heard_since", now)
             if not patient_mid_turn(self) or now - since > turn_max_wait():
-                self._send_call_text(" ".join(state["heard"]))
-                state["heard"] = []
-                state.pop("heard_since", None)
+                # BUG FIX: "No." ... "Not at all." gave TWO replies, spoken one after the other (the
+                # first one already out of date). Now a reply Sarah hasn't started saying yet is
+                # dropped, and the AI answers everything the patient said, together.
+                if not drop_unsaid_reply(self):
+                    self._send_call_text(" ".join(state["heard"]))
+                    state["heard"] = []
+                    state.pop("heard_since", None)
         if state.pop("reply_ready", False) and getattr(self, "store", None) is not None:
             # BUG FIX: the call used to notice a new reply only at the next screen redraw (up to 0.7 s)
             self.record = self.store.load(self.patient_id)
@@ -418,8 +462,14 @@ class CallAudioMixin:
             if span["fraction"] is not None:
                 said = sum(1 for start in span["starts"] if start < span["fraction"] + 1e-6)
                 target = span["start"] + said * span["count"] / max(1, len(span["starts"]))
-                reveal["words"] = max(reveal["words"], target)
+                # BUG FIX: some sound cards take a big piece of audio at once, so the voice said
+                # "already heard" for words still to come and the whole sentence popped up. Words
+                # now never appear faster than a person can talk (caption_max_words_per_second).
+                fastest = float(getattr(get_settings().call, "caption_max_words_per_second", 5.0))
+                reveal["words"] = max(reveal["words"], min(target, reveal["words"] + fastest * dt))
                 return
+        if state.get("reply_held_since"):
+            return            # she is waiting for the patient to finish: her words wait too
         speed = get_settings().call.caption_words_per_second
         reveal.setdefault("since", now)
         if state.get("sarah_audio"):
@@ -615,8 +665,15 @@ class CallAudioMixin:
 
         def reply_saved():   # called from the worker thread the moment the reply is stored
             state["reply_ready"] = True
-        self.run_in_background(lambda: self.service.handle_message(patient_id, text, "call",
-                                                                   on_update=reply_saved))
+        state["reply_in_flight"] = time.monotonic()
+
+        def work():
+            try:
+                self.service.handle_message(patient_id, text, "call", on_update=reply_saved)
+            finally:
+                state["reply_in_flight"] = None
+                state["reply_ready"] = True
+        self.run_in_background(work)
 
     def toggle_call_mute(self):
         self.call_state["muted"] = not self.call_state.get("muted")

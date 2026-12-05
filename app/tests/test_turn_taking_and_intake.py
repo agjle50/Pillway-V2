@@ -37,7 +37,7 @@ def call_app(**state):
                            lang="en", _background_errors=[], _send_call_text=Mock(), _speak_new_replies=Mock(),
                            _update_call_widgets=Mock(), _tick_call=Mock(), after=Mock(return_value="job"),
                            _set_live_words=Mock(), _reveal_add=Mock(), _caption_span=Mock(return_value=None),
-                           _watch_for_interrupt=Mock())
+                           _watch_for_interrupt=Mock(), call_caption_lines=lambda: [])
 
 
 class MicGateTests(unittest.TestCase):
@@ -664,10 +664,119 @@ class CaptionSyncTests(unittest.TestCase):
             self.assertLess(reveal["words"], 1)
             progress(0.4, now - 0.01)                  # "Hi there" has been heard
             app.call_state["speech_span"]["heard"].popleft()   # (drop the far-future test entry)
+            app.call_state["reveal_tick"] = time.monotonic() - 1.0     # a second has passed
             app._advance_reveal()
             self.assertEqual(int(reveal["words"]), 2)
             done()
             self.assertEqual(int(reveal["words"]), 3)  # all of m1, none of m2 (not said yet)
+
+
+    def test_a_whole_sentence_never_pops_up_at_once(self):
+        """BUG FIX: a sound card that swallowed the audio at once made the voice say "all heard"."""
+        app = self.make()
+        with patch("pillway.ui.patient.call_audio.speak") as speak, \
+                patch("pillway.ui.patient.call_audio.get_settings", return_value=SimpleNamespace(
+                    call=SimpleNamespace(live_captions=True, caption_words_per_second=2.7,
+                                         caption_max_words_per_second=5.0))):
+            app._reveal_add("m1")
+            PillwayApp._speak_on_call(app, "Hi there Maria.", ["m1"])
+            reveal = app.call_state["reveal"]
+            speak.call_args.kwargs["on_progress"](1.0, time.monotonic() - 0.01)   # "all heard" at once
+            app.call_state["reveal_tick"] = time.monotonic() - 0.2
+            app._advance_reveal()
+            self.assertEqual(int(reveal["words"]), 1)            # one word, not the whole sentence
+            app.call_state["reveal_tick"] = time.monotonic() - 0.4
+            app._advance_reveal()
+            self.assertEqual(int(reveal["words"]), 3)            # then the rest, at talking speed
+
+
+class YourWordsOneByOneTests(unittest.TestCase):
+    """The patient's own answer appears word by word too (it used to pop up whole)."""
+
+    def make(self, partial=""):
+        app = SimpleNamespace(call_state={"partial": partial, "partial_count": 0}, lang="en")
+        app.call_caption_lines = lambda: [{"id": "p1", "role": "patient", "text": "my feet are numb today"}]
+        for name in ("_caption_items", "_you_words_due"):
+            setattr(app, name, getattr(PillwayApp, name).__get__(app))
+        return app
+
+    def settings(self, speed=9.0):
+        return patch("pillway.ui.patient.call.get_settings", return_value=SimpleNamespace(
+            call=SimpleNamespace(you_caption_words_per_second=speed)))
+
+    def words(self, app):
+        return app._caption_items()[-1][1]
+
+    def test_words_appear_one_by_one(self):
+        app = self.make()
+        with self.settings():
+            self.assertEqual(self.words(app), ["my"])
+            since, already, times = app.call_state["you_reveal"]["p1"]
+            app.call_state["you_reveal"]["p1"] = (since - 0.25, already, times)
+            self.assertEqual(len(self.words(app)), 3)
+            app.call_state["you_reveal"]["p1"] = (since - 5, already, times)
+            self.assertEqual(len(self.words(app)), 5)
+
+    def test_words_the_preview_already_showed_stay_put(self):
+        app = self.make(partial="my feet are")
+        with self.settings():
+            self.assertEqual(self.words(app), ["my", "feet", "are", "numb"])
+            self.assertEqual(len(app.call_state["you_reveal"]["p1"][2]), 3)   # no second fade-in
+
+    def test_zero_shows_everything_at_once(self):
+        app = self.make()
+        with self.settings(speed=0):
+            self.assertEqual(len(self.words(app)), 5)
+
+
+class DropUnsaidReplyTests(unittest.TestCase):
+    """BUG FIX (from a real call log): "No." was sent, then "Not at all." - Sarah then said TWO replies
+    back to back, the first already out of date. A reply she hasn't started saying is now dropped."""
+
+    def lines(self):
+        return [{"id": "p1", "role": "patient", "text": "No."},
+                {"id": "r1", "role": "sarah", "text": "Alright, no lows so far."}]
+
+    def test_a_queued_reply_is_dropped_and_the_new_words_are_sent(self):
+        lines = self.lines()
+        app = call_app(heard=["Not at all."], voice_queue=[("r1", "Alright, no lows so far.")],
+                       spoken={"r1"}, reply_held_since=time.monotonic(), reveal={"ids": ["r1"], "words": 0})
+        app.record = {"messages": lines}
+        app.call_caption_lines = lambda: [m for m in lines if not m.get("unsaid")]
+        PillwayApp._tick_call(app)
+        app._send_call_text.assert_called_once_with("Not at all.")
+        self.assertEqual(app.call_state["voice_queue"], [])           # never said
+        self.assertTrue(lines[1]["unsaid"])                            # hidden from captions and the AI
+        self.assertEqual(app.call_state["reveal"]["ids"], [])
+
+    def test_new_words_wait_while_the_old_reply_is_still_being_written(self):
+        app = call_app(heard=["Not at all."], reply_in_flight=time.monotonic())
+        PillwayApp._tick_call(app)
+        app._send_call_text.assert_not_called()
+        app.call_state["reply_in_flight"] = None
+        PillwayApp._tick_call(app)
+        app._send_call_text.assert_called_once_with("Not at all.")
+
+    def test_a_reply_she_is_already_saying_is_kept(self):
+        lines = self.lines()
+        app = call_app(heard=["Not at all."], spoken={"r1"}, voice_queue=[])
+        app.record = {"messages": lines}
+        app.call_caption_lines = lambda: lines
+        PillwayApp._tick_call(app)
+        self.assertNotIn("unsaid", lines[1])
+        app._send_call_text.assert_called_once()
+
+    def test_the_ai_never_sees_an_unsaid_reply(self):
+        use_temp_settings()
+        record = ConversationService().store.load("maria")
+        session = record["conversation"].get("session_id") or "ses-test"
+        record["conversation"]["session_id"] = session
+        record["messages"] = [
+            {"id": "p1", "role": "patient", "text": "No.", "session_id": session},
+            {"id": "r1", "role": "sarah", "text": "Old reply", "session_id": session, "unsaid": True},
+            {"id": "p2", "role": "patient", "text": "Not at all.", "session_id": session}]
+        sent = [m["text"] for m in patient_context(record)["recent_messages"]]
+        self.assertEqual(sent, ["No.", "Not at all."])
 
 
 class OneTurnOneMessageTests(unittest.TestCase):
