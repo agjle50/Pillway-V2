@@ -12,8 +12,8 @@
     "fr": "Bonjour {first_name}, je suis {assistant}, l'assistante automatisée de {pharmacy}."
   },
   "welcome_back_resume": {
-    "en": "Welcome back, {first_name}! Let's pick up where we left off.",
-    "fr": "Bonjour {first_name}, contente de vous revoir! On reprend là où on était."
+    "en": "Hey {first_name}, good to hear from you again!",
+    "fr": "Bonjour {first_name}, contente de vous revoir!"
   },
   "welcome_back": {
     "en": "Welcome back, {first_name}! Want a quick recap, or something new?",
@@ -320,5 +320,13 @@
   "question_again": {
     "en": "No worries, let me ask that another way.",
     "fr": "Pas de souci, je vais le demander autrement."
+  },
+  "ready_yes": {
+    "en": "Perfect, let's ease into it.",
+    "fr": "Parfait, on y va tranquillement."
+  },
+  "check_in_later": {
+    "en": "No problem at all, we can do it another time. I'm here if you need anything.",
+    "fr": "Aucun problème, on le fera une autre fois. Je suis là si vous avez besoin de quoi que ce soit."
   }
 }

@@ -93,12 +93,15 @@ def plan_turn(record, text):
     stage = convo["stage"]
     plan = empty_plan(stage)
     if stage in ("consent", "greeting"):
-        plan.update(stage_after="changes", ai_role=None, advice_key="greeting")
-        plan["required"].append(intake_summary(record, lang))
+        # hello, how are you, is now a good time? (never straight into the questions)
+        plan.update(stage_after="ready", ai_role=None, advice_key="greeting")
         intro = load("questions")["intro"]
-        plan["next_question"] = {"id": "changes", "topic": "changes", "text": intro[f"changes_{lang}"],
-                                 "quick": intro[f"changes_quick_{lang}"], "n": None, "total": None, "progress": ""}
+        plan["next_question"] = {"id": "ready", "topic": "ready",
+                                 "text": intro[f"ready_{lang}"].format(total=len(question_list(record))),
+                                 "quick": intro[f"ready_quick_{lang}"], "n": None, "total": None, "progress": ""}
         return plan
+    if stage == "ready":
+        return _plan_ready(record, text, plan, lang)
     if stage in ("changes", "changes_detail"):
         return _plan_changes(record, text, plan, lang)
     if stage == "questions":
@@ -112,6 +115,33 @@ def plan_turn(record, text):
             plan.update(ai_role="free", advice_key="anything_else_more", next_question=_wrap_up_payload(lang))
         return plan
     plan.update(ai_role="free")
+    return plan
+
+
+def _plan_ready(record, text, plan, lang):
+    """Sarah asked how they are and if now is a good time for the check-in. Only a yes starts it."""
+    convo = record["conversation"]
+    if parse.not_now(text):
+        plan.update(stage_after="ready", ai_role=None, advice_key="check_in_later")
+        return plan
+    resume = convo.pop("ready_resume", None)
+    intro = load("questions")["intro"]
+    if resume in ("questions", "wrap_up"):
+        questions = question_list(record)
+        remaining = [n for n, q in enumerate(questions) if q["id"] not in convo["answers"]]
+        if remaining:
+            convo["question_index"] = remaining[0]
+            payload = question_payload(record, remaining[0], lang)
+            convo["last_asking"] = payload["id"]      # their next message answers THIS question
+            plan.update(stage_after="questions", ai_role=None, advice_key="ready_yes", next_question=payload)
+        else:
+            plan.update(stage_after="wrap_up", ai_role=None, advice_key="ready_yes",
+                        next_question=_wrap_up_payload(lang))
+        return plan
+    plan.update(stage_after="changes", ai_role=None, advice_key="ready_yes")
+    plan["next_question"] = {"id": "changes", "topic": "changes",
+                             "text": intake_summary(record, lang) + "\n\n" + intro[f"changes_{lang}"],
+                             "quick": intro[f"changes_quick_{lang}"], "n": None, "total": None, "progress": ""}
     return plan
 
 

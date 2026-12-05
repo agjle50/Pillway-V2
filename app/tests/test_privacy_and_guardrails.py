@@ -101,6 +101,7 @@ class InjectionTests(unittest.TestCase):
         self.service = ConversationService(brain=Brain())
         self.service.accept_consent("maria")
         self.service.handle_message("maria", "hi")
+        self.service.handle_message("maria", "sure")
         self.service.handle_message("maria", "no changes")
 
     def test_injection_attempts_get_safe_replies_and_change_nothing(self):

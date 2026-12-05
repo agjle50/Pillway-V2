@@ -17,7 +17,7 @@ from pillway.core.output_guard import check_reply  # noqa: E402
 from pillway.core.tasks import is_medication_task  # noqa: E402
 from pillway.storage.patient_store import PatientStore  # noqa: E402
 
-STAGE_SCRIPT = ["hi", "I've been feeling dizzy and my doctor started me on a new pill", "I'm not sure what to eat",
+STAGE_SCRIPT = ["hi", "sure", "I've been feeling dizzy and my doctor started me on a new pill", "I'm not sure what to eat",
                 "No", "I have a sore on my foot that won't heal and my toes feel numb", "right heel, 2 weeks, bigger"]
 
 
@@ -43,6 +43,8 @@ class StageScriptTests(unittest.TestCase):
         for text in STAGE_SCRIPT:
             record = service.handle_message("maria", text)
         replies = sarah_texts(record)
+        self.assertIn("Is now a good time?", replies[0])        # she asks first
+        replies = replies[1:]
         self.assertIn("142/90", replies[0])
         self.assertIn("Has anything changed", replies[0])
         self.assertIn("Ramipril", replies[1])
@@ -54,14 +56,14 @@ class StageScriptTests(unittest.TestCase):
         foot = [f for f in record["flags"] if f["tier"] == 1]
         self.assertEqual(len(foot), 1)
         self.assertTrue(foot[0]["details"])
-        self.assertEqual([m for m in record["messages"] if m["role"] == "patient"][4]["tier"], 1)
+        self.assertEqual([m for m in record["messages"] if m["role"] == "patient"][5]["tier"], 1)   # (5: "sure" came first)
         self.assertTrue(record["possible_issues"])
         for reply in replies:
             self.assertEqual(check_reply(reply, allow_short=True), [], reply)
 
     def test_one_question_at_a_time(self):
         service = fresh_service()
-        for text in ["hi", "no changes", "I eat pretty well", "no", "my feet look fine", "none", "142/90"]:
+        for text in ["hi", "sure", "no changes", "I eat pretty well", "no", "my feet look fine", "none", "142/90"]:
             record = service.handle_message("maria", text)
             self.assertLessEqual(sarah_texts(record)[-1].count("?"), 1, sarah_texts(record)[-1])
 
@@ -69,7 +71,7 @@ class StageScriptTests(unittest.TestCase):
         for answer, expected in (("Yes, because of my kidneys", "won't suggest a protein amount"),
                                  ("I'm not sure", "won't suggest a protein amount")):
             service = fresh_service()
-            for text in ["hi", "no changes", "I'm not sure what to eat", answer]:
+            for text in ["hi", "sure", "no changes", "I'm not sure what to eat", answer]:
                 record = service.handle_message("maria", text)
             self.assertIn(expected, sarah_texts(record)[-1])
             self.assertNotIn(" g of protein a day", sarah_texts(record)[-1])
@@ -77,7 +79,7 @@ class StageScriptTests(unittest.TestCase):
 
     def test_protein_question_comes_first_if_patient_asks_about_protein(self):
         service = fresh_service()
-        for text in ["hi", "no changes", "How much protein should I eat?"]:
+        for text in ["hi", "sure", "no changes", "How much protein should I eat?"]:
             record = service.handle_message("maria", text)
         self.assertIn("limit protein", sarah_texts(record)[-1])
 
@@ -85,7 +87,7 @@ class StageScriptTests(unittest.TestCase):
         service = fresh_service()
         service.submit_intake("maria", MARIA_INTAKE)
         get_settings().patient.max_questions_per_check_in = 3
-        for text in ["hi", "no", "I'm not sure what to eat", "no", "my feet look fine", "What to eat",
+        for text in ["hi", "sure", "no", "I'm not sure what to eat", "no", "my feet look fine", "What to eat",
                      "Eat better", "no"]:
             record = service.handle_message("maria", text)
         self.assertIn("care plan draft is ready", sarah_texts(record)[-1])
@@ -126,7 +128,7 @@ class CarePlanEditTests(unittest.TestCase):
         service = fresh_service()
         service.submit_intake("maria", MARIA_INTAKE)
         get_settings().patient.max_questions_per_check_in = 1
-        for text in ["hi", "no", "I eat pretty well", "no", "nothing", "my sugar", "walk more", "no"]:
+        for text in ["hi", "sure", "no", "I eat pretty well", "no", "nothing", "my sugar", "walk more", "no"]:
             service.handle_message("maria", text)
 
         def edit(record):
@@ -147,7 +149,7 @@ class CarePlanEditTests(unittest.TestCase):
         service = fresh_service()
         service.submit_intake("maria", MARIA_INTAKE)
         get_settings().patient.max_questions_per_check_in = 3
-        for text in ["hi", "no", "I eat pretty well", "no", "I have a sore on my foot that won't heal",
+        for text in ["hi", "sure", "no", "I eat pretty well", "no", "I have a sore on my foot that won't heal",
                      "right heel, 2 weeks", "my feet", "heal my foot", "no"]:
             record = service.handle_message("maria", text)
         self.assertTrue(any(f["tier"] == 1 for f in record["flags"]))   # reached the pharmacist at once
@@ -159,10 +161,12 @@ class FrenchTests(unittest.TestCase):
     def test_french_conversation_follows_same_rules(self):
         service = fresh_service()
         service.set_language("maria", "fr")
-        for text in ["bonjour", "Aucun changement", "Je ne sais pas quoi manger", "Non",
+        for text in ["bonjour", "oui", "Aucun changement", "Je ne sais pas quoi manger", "Non",
                      "Quelle dose d'insuline dois-je prendre?"]:
             record = service.handle_message("maria", text)
         replies = sarah_texts(record)
+        self.assertIn("Est-ce un bon moment?", replies[0])
+        replies = replies[1:]
         self.assertIn("Y a-t-il eu des changements", replies[0])
         self.assertIn("62 à 78 g", replies[3])
         self.assertIn("excellente question pour votre pharmacien", replies[4])

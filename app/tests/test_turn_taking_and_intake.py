@@ -190,10 +190,24 @@ class CheckInAndCarePlanTests(unittest.TestCase):
         self.assertTrue(self.service.start_check_in("maria"))
         record = self.service.store.load("maria")
         first = record["messages"][-1]["text"]
-        self.assertIn("148/94", first)                 # from her questionnaire
-        self.assertIn("Has anything changed", first)
-        self.assertEqual(record["conversation"]["stage"], "changes")
+        self.assertIn("Is now a good time?", first)    # she asks first, never straight into questions
+        self.assertEqual(first.count("?"), 1)
+        self.assertNotIn("148/94", first)
+        self.assertEqual(record["conversation"]["stage"], "ready")
         self.assertFalse(self.service.start_check_in("maria"))   # never twice
+        record = self.service.handle_message("maria", "sure, go ahead")
+        reply = record["messages"][-1]["text"]
+        self.assertIn("148/94", reply)                 # from her questionnaire
+        self.assertIn("Has anything changed", reply)
+        self.assertEqual(record["conversation"]["stage"], "changes")
+
+    def test_not_now_means_no_pressure(self):
+        self.service.start_check_in("maria")
+        for said in ("not right now", "no", "maybe later, I'm busy"):
+            record = self.service.handle_message("maria", said)
+            self.assertEqual(record["conversation"]["stage"], "ready", said)
+            self.assertNotIn("?", record["messages"][-1]["text"].split("\n\n")[-1].rstrip("?"), said)
+            self.assertEqual(record["conversation"]["answers"], {})
 
     def test_intake_results_decide_which_questions_matter_most(self):
         record = self.service.store.load("maria")
@@ -799,7 +813,7 @@ class CheckInAccuracyTests(unittest.TestCase):
     def test_okay_is_not_saved_as_an_answer_offline(self):
         from tests.test_patient_flow import fresh_service
         service = fresh_service()
-        for text in ["hi", "no changes"]:
+        for text in ["hi", "sure", "no changes"]:
             record = service.handle_message("maria", text)
         asked = record["conversation"]["question_index"]
         record = service.handle_message("maria", "Okay.")
@@ -815,6 +829,7 @@ class CheckInAccuracyTests(unittest.TestCase):
         record = service.store.load("maria")
         first = [m["text"] for m in record["messages"] if m["role"] == "sarah"][0]
         self.assertIn(f"{len(question_list(record))} short questions", first)
+        self.assertIn("Is now a good time?", first)
 
     def test_the_ai_knows_where_it_is(self):
         from tests.test_patient_flow import fresh_service

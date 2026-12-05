@@ -23,8 +23,26 @@
       "Non, c'est tout",
       "Oui"
     ],
-    "check_in_en": "Before your care plan, can we do a quick check-in? It's {total} short questions, about 5 minutes, and you can stop anytime.",
-    "check_in_fr": "Avant votre plan de soins, est-ce qu'on peut faire un petit suivi? C'est {total} courtes questions, environ 5 minutes, et vous pouvez arrêter quand vous voulez."
+    "ready_en": "Hope your day's going okay! Whenever you're up for it, I'd love to do a quick check-in with you before your care plan. It's {total} short questions, about 5 minutes. Is now a good time?",
+    "ready_fr": "J'espère que votre journée se passe bien! Quand vous serez prêt, j'aimerais faire un petit suivi avec vous avant votre plan de soins. C'est {total} courtes questions, environ 5 minutes. Est-ce un bon moment?",
+    "ready_quick_en": [
+      "Sure, let's do it",
+      "Not right now"
+    ],
+    "ready_quick_fr": [
+      "Oui, allons-y",
+      "Pas maintenant"
+    ],
+    "resume_en": "Want to finish our check-in? Just {left} to go, and you can stop anytime.",
+    "resume_fr": "Voulez-vous terminer notre suivi? Il en reste juste {left}, et vous pouvez arrêter quand vous voulez.",
+    "resume_quick_en": [
+      "Sure",
+      "Not right now"
+    ],
+    "resume_quick_fr": [
+      "Oui",
+      "Pas maintenant"
+    ]
   },
   "questions": [
     {

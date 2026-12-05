@@ -935,7 +935,7 @@
     }
   },
   "check_in": {
-    "_about": "Check-in words. non_answers: a reply made ONLY of these (or a question back) is never saved as the answer to Sarah's question: she asks again instead.",
+    "_about": "Check-in words. non_answers: a reply made ONLY of these (or a question back) is never saved as the answer to Sarah's question: she asks again instead. not_now: phrases meaning 'not a good time' when Sarah asks if they're up for the check-in.",
     "non_answers": [
       "okay",
       "ok",
@@ -968,6 +968,24 @@
       "pardon",
       "attendez",
       "comment"
+    ],
+    "not_now": [
+      "not now",
+      "not right now",
+      "later",
+      "another time",
+      "another day",
+      "not today",
+      "no time",
+      "busy",
+      "maybe later",
+      "can't right now",
+      "pas maintenant",
+      "plus tard",
+      "une autre fois",
+      "pas aujourd'hui",
+      "occupé",
+      "occupée"
     ]
   }
 }

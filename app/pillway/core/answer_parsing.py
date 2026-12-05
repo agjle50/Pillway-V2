@@ -139,3 +139,14 @@ def is_non_answer(text, question_back=True):
     for phrase in sorted(words, key=len, reverse=True):
         rest = re.sub(rf"\b{re.escape(phrase)}\b", " ", rest)
     return not rest.split()
+
+
+def not_now(text):
+    """True when the patient says it's not a good time ("not now", "later", "no").
+    Words in data/word_lists.json check_in.not_now."""
+    from .content import load
+    plain = " ".join(re.sub(r"[^\w' ]", " ", (text or "").lower()).split())
+    phrases = load("word_lists").get("check_in", {}).get("not_now", [])
+    if any(re.search(rf"\b{re.escape(p)}\b", plain) for p in phrases):
+        return True
+    return yes_no_unsure(text) == "no" and len(plain.split()) <= 4

@@ -119,11 +119,12 @@ class ConversationService:
             intro = load_questions_intro()
             greeting = advice("greeting", lang, first_name=record["profile"].get("first_name", ""),
                               assistant=settings.assistant_name, pharmacy=settings.pharmacy_name)
-            # the patient knows what's coming: how many questions, about how long (data/questions.json)
-            check_in = intro[f"check_in_{lang}"].format(total=len(question_list(record)))
-            text = "\n\n".join([greeting + " " + check_in, intake_summary(record, lang), intro[f"changes_{lang}"]])
-            convo["stage"] = "changes"
-            self._add_sarah(record, text, quick=intro[f"changes_quick_{lang}"], source="code", channel=channel)
+            # Never straight into questions: hello, how are you, and is now a good time? (what's coming:
+            # how many questions, about how long). The check-in starts only when they say yes.
+            ready = intro[f"ready_{lang}"].format(total=len(question_list(record)))
+            convo["stage"] = "ready"
+            self._add_sarah(record, greeting + "\n\n" + ready, quick=intro[f"ready_quick_{lang}"], source="code",
+                            channel=channel)
             spoke[0] = True
         self.store.update(patient_id, change)
         if spoke[0]:
@@ -263,29 +264,25 @@ class ConversationService:
     def _check_in_unfinished(record):
         """The first check-in was started but not finished, and there's no care plan yet."""
         return (record.get("care_plan") is None
-                and record["conversation"]["stage"] in ("changes", "changes_detail", "questions", "wrap_up"))
+                and record["conversation"]["stage"] in ("ready", "changes", "changes_detail", "questions", "wrap_up"))
 
     def _resume_check_in(self, record, channel):
-        """Welcome them back and ask the next unanswered check-in question (one question only)."""
+        """Welcome them back and ASK whether they want to carry on (never fire the next question cold).
+        A yes picks up at the next unanswered question (see conversation_flow._plan_ready)."""
         convo, lang = record["conversation"], record["language"]
-        hello = advice("welcome_back_resume", lang, first_name=record.get("profile", {}).get("first_name", ""))
-        if convo["stage"] in ("changes", "changes_detail"):
-            intro = load_questions_intro()
-            self._add_sarah(record, hello + "\n\n" + intro[f"changes_{lang}"],
-                            quick=intro[f"changes_quick_{lang}"], source="code", channel=channel, kind="welcome_back")
-            return
-        questions = question_list(record)
-        remaining = [n for n, q in enumerate(questions) if q["id"] not in convo["answers"]]
-        if remaining:
-            payload = question_payload(record, remaining[0], lang)
-            convo["stage"], convo["question_index"], convo["last_asking"] = "questions", remaining[0], payload["id"]
-            self._add_sarah(record, hello + "\n\n" + payload["text"], quick=payload["quick"],
-                            progress=payload["progress"], source="code", channel=channel, kind="welcome_back")
-            return
         intro = load_questions_intro()
-        convo["stage"], convo["wrap_up_asked"] = "wrap_up", True
-        self._add_sarah(record, hello + "\n\n" + intro[f"wrap_up_{lang}"], quick=intro[f"wrap_up_quick_{lang}"],
-                        source="code", channel=channel, kind="welcome_back")
+        hello = advice("welcome_back_resume", lang, first_name=record.get("profile", {}).get("first_name", ""))
+        if convo["stage"] != "ready":
+            convo["ready_resume"] = "changes" if convo["stage"] in ("changes", "changes_detail") else convo["stage"]
+        left = sum(1 for q in question_list(record) if q["id"] not in convo["answers"])
+        if convo.get("ready_resume") in (None, "changes"):
+            convo.pop("ready_resume", None)
+            ask = intro[f"ready_{lang}"].format(total=len(question_list(record)))
+            quick = intro[f"ready_quick_{lang}"]
+        else:
+            ask, quick = intro[f"resume_{lang}"].format(left=max(1, left)), intro[f"resume_quick_{lang}"]
+        convo["stage"] = "ready"
+        self._add_sarah(record, hello + "\n\n" + ask, quick=quick, source="code", channel=channel, kind="welcome_back")
 
     @staticmethod
     def check_in_ready_for_plan(record):
@@ -667,7 +664,13 @@ class ConversationService:
                     "suggested_next": "anything_else", "already_answered": {}}
         intro = load_questions_intro()
         remaining = []
-        if convo["stage"] in ("changes", "changes_detail"):
+        if convo["stage"] == "ready":
+            remaining.append({"id": "ready", "about": "you just asked how they are and whether now is a good time for "
+                              "the check-in. React warmly to how they are first. If they're up for it, ease in "
+                              "gently (no question fired cold); if not, no pressure at all: say you'll do it "
+                              "another time",
+                              "example_question": intro[f"ready_{lang}"].format(total=len(question_list(record)))})
+        if convo["stage"] in ("ready", "changes", "changes_detail") and not convo.get("ready_resume"):
             remaining.append({"id": "changes", "about": "anything new since their questionnaire",
                               "example_question": intro[f"changes_{lang}"]})
         for question in question_list(record):
@@ -832,6 +835,14 @@ class ConversationService:
                     and talk.get("asking") != last and not parse.is_non_answer(heard)):
                 talk.setdefault("answered", []).append({"id": last, "value": heard.strip()})
                 debug_log.log("checkin", "answer recorded by the safety net (AI didn't report it)", question=last)
+            if convo["stage"] == "ready":
+                said_yes = any(item["id"].strip() == "ready" for item in talk.get("answered", []))
+                moved_on = talk.get("asking") in known or talk.get("asking") == "changes"
+                if parse.not_now(heard) and not moved_on:
+                    pass                                # not a good time: no pressure, ask again next time
+                elif said_yes or moved_on:
+                    resume = convo.pop("ready_resume", None)
+                    convo["stage"] = resume if resume in ("questions", "wrap_up") else "changes"
             for item in talk.get("answered", []):
                 qid, value = item["id"].strip(), (item.get("value") or heard).strip()
                 if qid == "changes" and convo["stage"] in ("changes", "changes_detail"):

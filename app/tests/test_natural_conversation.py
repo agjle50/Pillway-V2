@@ -46,7 +46,7 @@ class FakeSDK:
         return SimpleNamespace(text=text)
 
 
-def natural_service(sdk):
+def natural_service(sdk, ready=True):
     settings = use_temp_settings(demo_mode=False)
     settings.api_key = "AIza-test-key-1234"
     settings.ai.conversation_style = "natural"
@@ -54,7 +54,9 @@ def natural_service(sdk):
     brain.client._sdk = sdk
     service = ConversationService(brain=brain)
     service.accept_consent("maria")
-    service.handle_message("maria", "hi")          # scripted greeting + intake summary
+    service.handle_message("maria", "hi")          # scripted greeting + "is now a good time?"
+    if ready:          # they said yes to the check-in (the "ready" step itself is tested on its own)
+        service.store.update("maria", lambda r: r["conversation"].update(stage="changes"))
     return service
 
 
@@ -221,3 +223,29 @@ class NonAnswerSafetyNetTests(unittest.TestCase):
     def test_a_real_short_answer_still_counts(self):
         record = self.ask_diet_then("pretty good honestly")
         self.assertEqual(record["conversation"]["answers"]["diet"]["text"], "pretty good honestly")
+
+
+class ReadyFirstTests(unittest.TestCase):
+    """Sarah asks if now is a good time before the check-in, and only a yes starts it."""
+
+    def test_yes_starts_the_check_in(self):
+        sdk = FakeSDK([talk("Glad you're feeling good! Okay, easy one first: anything new since we last talked?",
+                            answered=[{"id": "ready", "value": "yes"}], asking="changes")])
+        service = natural_service(sdk, ready=False)
+        self.assertEqual(service.store.load("maria")["conversation"]["stage"], "ready")
+        record = service.handle_message("maria", "I'm good thanks, sure go ahead")
+        self.assertEqual(record["conversation"]["stage"], "changes")
+
+    def test_not_now_keeps_it_waiting(self):
+        sdk = FakeSDK([talk("No worries at all, we'll do it another time. Take care!")])
+        service = natural_service(sdk, ready=False)
+        record = service.handle_message("maria", "not right now, I'm busy")
+        self.assertEqual(record["conversation"]["stage"], "ready")
+        self.assertEqual(record["conversation"]["answers"], {})
+
+    def test_the_ai_is_told_to_ask_first(self):
+        sdk = FakeSDK([talk("Sure thing.", answered=[{"id": "ready", "value": "yes"}])])
+        service = natural_service(sdk, ready=False)
+        service.handle_message("maria", "sure")
+        sent = json.dumps(sdk.calls[-1]["contents"])
+        self.assertIn('\\"ready\\"', sent)
