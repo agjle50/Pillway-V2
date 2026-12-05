@@ -190,3 +190,34 @@ class GuidanceFirstTests(unittest.TestCase):
         service = natural_service(FakeSDK([json.dumps(reply)]))
         record = service.handle_message("maria", "I've been a bit tired after lunch")
         self.assertTrue(record["pharmacist_requests"])
+
+
+class NonAnswerSafetyNetTests(unittest.TestCase):
+    """From a real call: Sarah asked a question, the patient said "Okay." and the AI didn't report an
+    answer. The safety net used to save "Okay." as the answer, so the question was never asked again."""
+
+    def ask_diet_then(self, said, **ai):
+        sdk = FakeSDK([
+            talk("Nothing new, got it. How do you feel about what you eat day to day?",
+                 answered=[{"id": "changes", "value": "no"}], asking="diet"),
+            talk("Sure. So, food: how's it been going?", **ai),
+        ])
+        service = natural_service(sdk)
+        service.handle_message("maria", "nope nothing new")
+        return service.handle_message("maria", said)
+
+    def test_okay_is_not_an_answer(self):
+        record = self.ask_diet_then("Okay.")
+        self.assertNotIn("diet", record["conversation"]["answers"])
+
+    def test_a_question_back_is_not_an_answer(self):
+        record = self.ask_diet_then("Wait, do you mean like snacks too?")
+        self.assertNotIn("diet", record["conversation"]["answers"])
+
+    def test_the_ai_asking_again_keeps_it_open(self):
+        record = self.ask_diet_then("the leafs won", asking="diet")
+        self.assertNotIn("diet", record["conversation"]["answers"])
+
+    def test_a_real_short_answer_still_counts(self):
+        record = self.ask_diet_then("pretty good honestly")
+        self.assertEqual(record["conversation"]["answers"]["diet"]["text"], "pretty good honestly")

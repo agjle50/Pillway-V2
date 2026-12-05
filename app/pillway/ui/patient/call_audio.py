@@ -181,6 +181,34 @@ def drop_unsaid_reply(self):
     return False
 
 
+def note_cut_off(app, reveal):
+    """Sarah was cut off: remember how far she got, so the AI knows the patient did NOT hear the
+    rest (a real person knows they were interrupted, and doesn't carry on as if it was all said)."""
+    from .chat import shown_text
+    shown, before, cut = int(reveal.get("words", 0)), 0, {}
+    lines = {m["id"]: m for m in app.call_caption_lines()}
+    for message_id in reveal.get("ids", ()):
+        message = lines.get(message_id)
+        if not message:
+            continue
+        words = shown_text(message, app.lang).split()
+        said = max(0, min(len(words), shown - before))
+        before += len(words)
+        if said < len(words):
+            cut[message_id] = " ".join(words[:said])
+    store = getattr(app, "store", None)
+    if not cut or store is None:
+        return
+
+    def mark(record):
+        for message in record["messages"]:
+            if message["id"] in cut:
+                message["cut_off"] = True
+                message["said_before_cut"] = cut[message["id"]]
+    store.update(app.patient_id, mark)
+    debug_log.log("call", "Sarah was cut off", said=debug_log.snippet(" | ".join(cut.values())))
+
+
 def apply_mic_gate(app):
     """Open or close the call microphone to match mic_should_listen(); logs every change."""
     state = app.call_state
@@ -393,6 +421,7 @@ class CallAudioMixin:
         reveal = state.get("reveal")
         if reveal:
             reveal["frozen"] = True                 # the captions keep only what she actually said
+            note_cut_off(self, reveal)
         listener = getattr(self, "call_listener", None)
         if listener is not None:
             listener.take_preroll = True            # keep the words they said while cutting in

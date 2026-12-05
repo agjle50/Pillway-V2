@@ -28,6 +28,21 @@ EQ_MIN = 6              # resting height (a dot)
 EQ_MAX = 64
 
 
+
+def current_paragraph(text, count):
+    """(which paragraph, its words so far) for the first `count` words of `text`: the paragraph
+    the last of those words is in. Paragraphs are separated by a blank line (or a line break)."""
+    import re
+    paragraphs = [p.split() for p in re.split(r"\n", text or "") if p.split()]
+    if not paragraphs:
+        return 0, []
+    seen = 0
+    for index, words in enumerate(paragraphs):
+        if count <= seen + len(words) or index == len(paragraphs) - 1:
+            return index, words[:max(0, count - seen)]
+        seen += len(words)
+    return 0, []
+
 class CallMixin:
     # ---- artwork (cached PhotoImages) ------------------------------------------------------
 
@@ -244,11 +259,15 @@ class CallMixin:
         for message in lines:
             words = shown_text(message, self.lang).split()
             times = None
-            if message["role"] == "sarah" and message["id"] in reveal.get("ids", ()):
-                count = max(0, min(len(words), shown_words - before))
-                before += len(words)
-                times = reveal.setdefault("times", {}).setdefault(message["id"], [])
-                words = words[:count]
+            if message["role"] == "sarah":
+                count = len(words)
+                if message["id"] in reveal.get("ids", ()):
+                    count = max(0, min(len(words), shown_words - before))
+                    before += len(words)
+                # a new topic (a new paragraph) starts a fresh caption: only the paragraph she is
+                # saying right now is on screen, not the end of the last topic above it
+                part, words = current_paragraph(shown_text(message, self.lang), count)
+                times = reveal.setdefault("times", {}).setdefault(f"{message['id']}#{part}", [])
             elif message["role"] == "patient" and lines and message is lines[-1]:
                 # your own words also appear one by one (they used to pop up all at once)
                 count = self._you_words_due(message["id"], len(words), preview_words)

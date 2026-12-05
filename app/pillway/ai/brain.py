@@ -128,6 +128,14 @@ def conversation_system_prompt(lang="en", channel="chat"):
     return head + job + "\n\n# Existing Sarah guidance" + tail
 
 
+def _as_heard(message):
+    """What the patient actually heard: a call reply they talked over ends where they cut in."""
+    if message.get("cut_off"):
+        said = message.get("said_before_cut", "").strip()
+        return (said + " ... " if said else "") + "[the patient cut in here; they did NOT hear the rest]"
+    return message["text"]
+
+
 def patient_context(record, limit=8):
     """Only the facts the AI needs, de-identified. Shown by --show-ai-payload."""
     profile = record["profile"]
@@ -146,7 +154,7 @@ def patient_context(record, limit=8):
         ][-limit:]
     )
     recent = [{"from": "patient" if m["role"] == "patient" else "assistant",
-               "text": redact_text(m["text"], profile)} for m in current_messages[-limit:]]
+               "text": redact_text(_as_heard(m), profile)} for m in current_messages[-limit:]]
     patient_turns = [message for message in current_messages if message.get("role") == "patient"]
 
     previous_interaction = None

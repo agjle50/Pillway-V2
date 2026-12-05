@@ -591,7 +591,10 @@ class InterruptTests(unittest.TestCase):
     def make(self):
         state = {"sarah_speaking": True, "sarah_audio": True, "speak_token": 1, "voice_queue": ["more"],
                  "reveal": {"ids": ["m1"], "words": 3.0, "times": {}}}
-        app = SimpleNamespace(call_state=state, call_listener=FakeListener())
+        record = {"messages": [{"id": "m1", "role": "sarah", "text": "Okay so how are your feet doing lately?"}]}
+        store = SimpleNamespace(update=lambda _pid, change: change(record))
+        app = SimpleNamespace(call_state=state, call_listener=FakeListener(), lang="en", patient_id="maria",
+                              store=store, record=record, call_caption_lines=lambda: record["messages"])
         app.interrupt_sarah = lambda: PillwayApp.interrupt_sarah(app)
         return app
 
@@ -619,6 +622,9 @@ class InterruptTests(unittest.TestCase):
         self.assertEqual(state["voice_queue"], [])
         self.assertTrue(state["reveal"]["frozen"])            # captions keep only what she said
         self.assertTrue(app.call_listener.take_preroll)       # their first words are kept
+        message = app.record["messages"][0]                    # the AI learns she was cut off, and where
+        self.assertTrue(message["cut_off"])
+        self.assertEqual(message["said_before_cut"], "Okay so how")
 
     def test_a_cough_does_not_stop_her(self):
         app = self.make()
@@ -777,6 +783,66 @@ class DropUnsaidReplyTests(unittest.TestCase):
             {"id": "p2", "role": "patient", "text": "Not at all.", "session_id": session}]
         sent = [m["text"] for m in patient_context(record)["recent_messages"]]
         self.assertEqual(sent, ["No.", "Not at all."])
+
+
+class CheckInAccuracyTests(unittest.TestCase):
+    """The 12 questions: the patient is told up front, and "okay"/"wait what?" never counts as an answer."""
+
+    def test_non_answers(self):
+        from pillway.core.answer_parsing import is_non_answer
+        for text in ("Okay.", "wait, what?", "Hmm okay", "What do you mean?", "sorry?"):
+            self.assertTrue(is_non_answer(text), text)
+        for text in ("No.", "Yeah, yeah.", "140 over 90", "Okay, I walk every day", "Sorry, I haven't checked"):
+            self.assertFalse(is_non_answer(text), text)
+        self.assertFalse(is_non_answer("How much protein should I eat?", question_back=False))
+
+    def test_okay_is_not_saved_as_an_answer_offline(self):
+        from tests.test_patient_flow import fresh_service
+        service = fresh_service()
+        for text in ["hi", "no changes"]:
+            record = service.handle_message("maria", text)
+        asked = record["conversation"]["question_index"]
+        record = service.handle_message("maria", "Okay.")
+        self.assertEqual(record["conversation"]["question_index"], asked)       # same question again
+        self.assertEqual(record["conversation"]["answers"], {})
+
+    def test_the_patient_is_told_how_many_questions(self):
+        from tests.test_patient_flow import fresh_service
+        from pillway.core.conversation_flow import question_list
+        service = fresh_service()
+        service.accept_consent("maria", True)
+        service.start_check_in("maria")
+        record = service.store.load("maria")
+        first = [m["text"] for m in record["messages"] if m["role"] == "sarah"][0]
+        self.assertIn(f"{len(question_list(record))} short questions", first)
+
+    def test_the_ai_knows_where_it_is(self):
+        from tests.test_patient_flow import fresh_service
+        service = fresh_service()
+        service.accept_consent("maria", True)
+        service.start_check_in("maria")
+        progress = service._checklist(service.store.load("maria"))["progress"]
+        self.assertEqual(progress["answered"], 0)
+        self.assertGreater(progress["total"], 5)
+
+    def test_a_cut_off_reply_reaches_the_ai_as_heard(self):
+        from pillway.ai.brain import _as_heard
+        text = _as_heard({"text": "Okay so how are your feet?", "cut_off": True, "said_before_cut": "Okay so"})
+        self.assertTrue(text.startswith("Okay so ..."))
+        self.assertIn("did NOT hear the rest", text)
+
+
+class CaptionParagraphTests(unittest.TestCase):
+    def test_a_new_topic_is_a_new_caption(self):
+        from pillway.ui.patient.call import current_paragraph
+        text = "Good to hear that.\n\nNow your feet, any sores?"
+        self.assertEqual(current_paragraph(text, 4), (0, ["Good", "to", "hear", "that."]))
+        self.assertEqual(current_paragraph(text, 5), (1, ["Now"]))       # first word of the new topic
+        self.assertEqual(current_paragraph(text, 99)[0], 1)
+
+    def test_dash_never_glues_two_topics(self):
+        from pillway.core.text_style import humanize
+        self.assertIn("\n\n", humanize("Glad to hear it —\n\nNow, your feet — any sores?"))
 
 
 class OneTurnOneMessageTests(unittest.TestCase):
