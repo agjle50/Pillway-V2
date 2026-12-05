@@ -257,7 +257,10 @@ def _play_windows(path, should_stop, on_playing=None, on_position=None):
             mode = mci(f"status {alias} mode")
             position = number(f"status {alias} position")
             if on_position and length:
-                on_position(min(1.0, position / length))   # Windows tells us exactly where it is
+                # Windows tells us where it is; never ahead of the clock (BUG FIX: a wrong length or
+                # position from Windows made the whole caption pop up at once)
+                elapsed = (time.monotonic() - started) * 1000
+                on_position(min(1.0, position / length, elapsed / length))
             if finished_playing(mode, position, length, time.monotonic() - started):
                 break
             if mode != "playing" and time.monotonic() - started < 1.0:

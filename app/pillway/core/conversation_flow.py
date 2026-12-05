@@ -144,6 +144,10 @@ def _plan_question_answer(record, text, plan, lang):
     if current is None:
         plan.update(stage_after="wrap_up", next_question=_wrap_up_payload(lang))
         return plan
+    if parse.is_non_answer(text, question_back=False):   # (a real question is handled below)
+        # "okay?", "wait, what?": not an answer. Ask the same question again (never skip it)
+        plan.update(ai_role=None, advice_key="question_again", next_question=current)
+        return plan
     plan["answer_to"] = current["id"]
     handler = ANSWER_HANDLERS.get(current["id"], _generic_answer)
     stay = handler(record, text, plan, lang)

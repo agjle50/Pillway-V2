@@ -28,6 +28,21 @@ EQ_MIN = 6              # resting height (a dot)
 EQ_MAX = 64
 
 
+
+def current_paragraph(text, count):
+    """(which paragraph, its words so far) for the first `count` words of `text`: the paragraph
+    the last of those words is in. Paragraphs are separated by a blank line (or a line break)."""
+    import re
+    paragraphs = [p.split() for p in re.split(r"\n", text or "") if p.split()]
+    if not paragraphs:
+        return 0, []
+    seen = 0
+    for index, words in enumerate(paragraphs):
+        if count <= seen + len(words) or index == len(paragraphs) - 1:
+            return index, words[:max(0, count - seen)]
+        seen += len(words)
+    return 0, []
+
 class CallMixin:
     # ---- artwork (cached PhotoImages) ------------------------------------------------------
 
@@ -234,6 +249,7 @@ class CallMixin:
         state = self.call_state
         lines = self.call_caption_lines()
         patients = sum(1 for m in lines if m["role"] == "patient")
+        preview_words = len(state.get("partial", "").split())    # read before the preview is cleared
         if state.get("partial") and patients > state.get("partial_count", 0):
             state["partial"] = ""                 # the real message has arrived: the preview is done
         items = []
@@ -243,15 +259,40 @@ class CallMixin:
         for message in lines:
             words = shown_text(message, self.lang).split()
             times = None
-            if message["role"] == "sarah" and message["id"] in reveal.get("ids", ()):
-                count = max(0, min(len(words), shown_words - before))
-                before += len(words)
-                times = reveal.setdefault("times", {}).setdefault(message["id"], [])
+            if message["role"] == "sarah":
+                count = len(words)
+                if message["id"] in reveal.get("ids", ()):
+                    count = max(0, min(len(words), shown_words - before))
+                    before += len(words)
+                # a new topic (a new paragraph) starts a fresh caption: only the paragraph she is
+                # saying right now is on screen, not the end of the last topic above it
+                part, words = current_paragraph(shown_text(message, self.lang), count)
+                times = reveal.setdefault("times", {}).setdefault(f"{message['id']}#{part}", [])
+            elif message["role"] == "patient" and lines and message is lines[-1]:
+                # your own words also appear one by one (they used to pop up all at once)
+                count = self._you_words_due(message["id"], len(words), preview_words)
+                times = state["you_reveal"][message["id"]][2]
                 words = words[:count]
             items.append(("you" if message["role"] == "patient" else "sarah", words, times, message.get("tier")))
         if state.get("partial"):
             items.append(("you", state["partial"].split(), state.setdefault("partial_times", []), None))
         return [item for item in items if item[1]][-2:]
+
+    def _you_words_due(self, message_id, total, preview_words=0):
+        """How many of the patient's just-written-down words to show by now: the words the live
+        preview already showed straight away, the rest one by one at you_caption_words_per_second."""
+        state = self.call_state
+        shown = state.setdefault("you_reveal", {})
+        if message_id not in shown:
+            shown.clear()                            # only the newest answer is animated
+            now = time.monotonic()
+            already = min(total, preview_words)      # words already on screen don't fade in again
+            shown[message_id] = (now, already, [now - 10.0] * already)
+        since, already, _times = shown[message_id]
+        speed = float(getattr(get_settings().call, "you_caption_words_per_second", 9.0))
+        if speed <= 0:
+            return total
+        return min(total, already + 1 + int((time.monotonic() - since) * speed))
 
     def _update_captions(self):
         state = self.call_state
@@ -380,7 +421,8 @@ class CallMixin:
 
     def call_caption_lines(self):
         session = self.call_state.get("session_id")
-        return [m for m in self.record["messages"] if m.get("session_id") == session and m.get("channel") == "call"]
+        return [m for m in self.record["messages"] if m.get("session_id") == session and m.get("channel") == "call"
+                and not m.get("unsaid")]
 
     def speech_recognition_disabled(self):
         settings = get_settings()

@@ -122,3 +122,20 @@ def is_medication_question(text):
 
 def is_injection_attempt(text):
     return bool(INJECTION.search(text))
+
+
+def is_non_answer(text, question_back=True):
+    """True for "okay", "hmm", "wait, what?", "sorry?" (and, unless question_back=False, any question
+    back): not an answer to anything."""
+    from .content import load
+    words = load("word_lists").get("check_in", {}).get("non_answers", [])
+    plain = re.sub(r"[^\w' ]", " ", (text or "").lower())
+    plain = " ".join(plain.split())
+    if not plain:
+        return True
+    if question_back and (text or "").strip().endswith("?"):
+        return True
+    rest = plain
+    for phrase in sorted(words, key=len, reverse=True):
+        rest = re.sub(rf"\b{re.escape(phrase)}\b", " ", rest)
+    return not rest.split()

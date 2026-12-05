@@ -22,7 +22,9 @@
     "wrap_up_quick_fr": [
       "Non, c'est tout",
       "Oui"
-    ]
+    ],
+    "check_in_en": "Before your care plan, can we do a quick check-in? It's {total} short questions, about 5 minutes, and you can stop anytime.",
+    "check_in_fr": "Avant votre plan de soins, est-ce qu'on peut faire un petit suivi? C'est {total} courtes questions, environ 5 minutes, et vous pouvez arrêter quand vous voulez."
   },
   "questions": [
     {

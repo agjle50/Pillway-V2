@@ -190,10 +190,14 @@ def _warm_up(model):
     """One silent run right after loading: the first real answer is then as fast as the rest
     (the very first run is much slower). Returns how long one answer takes on this computer."""
     import numpy as np
-    began = time.monotonic()
     segments, _info = model.transcribe(np.zeros(RATE, dtype=np.float32), language="en", beam_size=1,
                                        without_timestamps=True, condition_on_previous_text=False)
     list(segments)
+    # then time one answer the way the call really does it (the first run above is always slow)
+    from config import get_settings
+    began = time.monotonic()
+    noise = (np.random.default_rng(0).standard_normal(2 * RATE) * 0.01).astype(np.float32)
+    _decode(model, noise, "en", "", int(getattr(get_settings().call, "whisper_beam_size", 3)), 0.0)
     return time.monotonic() - began
 
 
@@ -228,11 +232,15 @@ def preload(model_root, lang="en"):
     """Get the model ready in the background when the app starts, so the mic works instantly later.
     The other language's model loads right after, so switching EN/FR during a call is instant too."""
     def work():
+        from config import get_settings
         try:
             load_model(model_root, lang=lang)
             if preview_model_name(lang) != model_name(lang):
                 load_model(model_root, lang=lang, size=preview_model_name(lang))
-            if model_name("fr") != model_name("en"):
+            # the other language's model only if asked: loading it steals the CPU (and memory) from
+            # the call while you talk (it made the first answer of a call ~2 s slower)
+            if model_name("fr") != model_name("en") and getattr(get_settings().call,
+                                                                 "whisper_preload_other_language", False):
                 load_model(model_root, lang="en" if lang == "fr" else "fr")
         except Exception as error:
             print(f"[speech] Whisper preload failed: {type(error).__name__}: {error}")
@@ -294,7 +302,35 @@ def _decode(model, audio, lang, prompt, beam, temperature):
             _window.frames = None
         if not _repeats(text):
             return text, sure
+        if not getattr(call, "whisper_repeats_full_recheck", False):
+            return _collapse_repeats(text), sure     # instant: just cut the repeat out
     return _decode_once(model, audio, lang, prompt, beam, temperature, call)
+
+
+def _collapse_repeats(text):
+    """ "Not yet. Not yet." -> "Not yet."  (a phrase said twice in a row is kept once; a single word
+    said 3+ times in a row is kept once). Punctuation and capitals of the first copy are kept."""
+    import re
+    tokens = text.split()
+    plain = [re.sub(r"[^a-z0-9']", "", t.lower()) for t in tokens]
+    changed = True
+    while changed:
+        changed = False
+        for n in range(5, 1, -1):
+            for i in range(len(plain) - 2 * n + 1):
+                if plain[i:i + n] == plain[i + n:i + 2 * n]:
+                    del tokens[i + n:i + 2 * n], plain[i + n:i + 2 * n]
+                    changed = True
+                    break
+            if changed:
+                break
+        if not changed:
+            for i in range(len(plain) - 2):
+                if plain[i] == plain[i + 1] == plain[i + 2]:
+                    del tokens[i + 1], plain[i + 1]
+                    changed = True
+                    break
+    return " ".join(tokens)
 
 
 def _decode_once(model, audio, lang, prompt, beam, temperature, call):
@@ -621,6 +657,9 @@ def run(listener, model=None):
                 pause_before = segmenter.pause
                 finished = segmenter.feed(raw, level)
                 talking = segmenter.speaking or finished is not None
+                if finished:
+                    with counts:   # counted BEFORE "stopped talking" shows, so Sarah never slips in between
+                        activity["pending"] += 1
                 if segmenter.speaking != activity["speaking"]:
                     activity["speaking"] = segmenter.speaking
                     events.put(("speech", segmenter.speaking))   # the screen shows "…" at once
@@ -644,7 +683,7 @@ def run(listener, model=None):
                         early["job"].cancel()                 # out of date: don't let it hold the CPU
                     early["used"] = job
                     early.update(pause=None, job=None)
-                    queue_sentence(finished, job)
+                    sentences.put((finished, job))           # (already counted as pending above)
                     live["sentence"] += 1
                     live["blocks"] = 0
                 elif live["on"] and talking and not segmenter.quiet_blocks:

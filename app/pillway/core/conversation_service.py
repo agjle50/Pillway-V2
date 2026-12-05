@@ -119,9 +119,8 @@ class ConversationService:
             intro = load_questions_intro()
             greeting = advice("greeting", lang, first_name=record["profile"].get("first_name", ""),
                               assistant=settings.assistant_name, pharmacy=settings.pharmacy_name)
-            check_in = ("C'est votre suivi nécessaire avant votre plan de soins. Ça prend environ 5 minutes."
-                        if lang == "fr" else
-                        "This is your check-in before your care plan. It takes about 5 minutes.")
+            # the patient knows what's coming: how many questions, about how long (data/questions.json)
+            check_in = intro[f"check_in_{lang}"].format(total=len(question_list(record)))
             text = "\n\n".join([greeting + " " + check_in, intake_summary(record, lang), intro[f"changes_{lang}"]])
             convo["stage"] = "changes"
             self._add_sarah(record, text, quick=intro[f"changes_quick_{lang}"], source="code", channel=channel)
@@ -679,8 +678,11 @@ class ConversationService:
         extras = [{"id": q["id"], "about": q["topic"], "example_question": q.get(lang) or q["en"]}
                   for q in load("questions")["questions"] if q.get("optional") and q["id"] not in convo["answers"]
                   and question_fits(record, q)]
+        all_questions = question_list(record)
+        answered = sum(1 for q in all_questions if q["id"] in convo["answers"])
         return {**base, "session_type": "first consultation (in place of the pharmacist's 30-minute call)",
                 "stage": convo["stage"], "remaining": remaining,
+                "progress": {"answered": answered, "total": len(all_questions)},
                 "optional_if_time_allows": extras,
                 "suggested_next": remaining[0]["id"] if remaining else "anything_else",
                 "already_answered": {qid: a.get("value") for qid, a in convo["answers"].items()}}
@@ -822,8 +824,12 @@ class ConversationService:
             # to report it, record their words, so the same question is never asked twice in a row.
             last = convo.get("last_asking")
             reported = {item["id"].strip() for item in talk.get("answered", [])}
+            # BUG FIX: "Okay." / "wait, what?" / a question back used to be saved as the answer, and the
+            # question was then never asked again. Not when it isn't an answer, nor when the AI is
+            # asking the same question again (it knows it's still open).
             if (last and last in known and last not in convo["answers"] and last not in reported
-                    and not talk.get("small_talk") and not talk.get("medication_question")):
+                    and not talk.get("small_talk") and not talk.get("medication_question")
+                    and talk.get("asking") != last and not parse.is_non_answer(heard)):
                 talk.setdefault("answered", []).append({"id": last, "value": heard.strip()})
                 debug_log.log("checkin", "answer recorded by the safety net (AI didn't report it)", question=last)
             for item in talk.get("answered", []):

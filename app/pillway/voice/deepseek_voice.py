@@ -186,12 +186,22 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
     letters = [max(1, len(chunk)) for chunk in chunks]
     with sounddevice.RawOutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16") as out:
         delay = _output_delay(out)      # sound written now is HEARD this much later
+        # BUG FIX: when the sound card swallowed a big piece of audio at once, every word looked
+        # "already heard" and the captions popped up whole. Now we keep our own clock of the audio
+        # handed over (it can't run faster than the audio itself), so each word is timed exactly.
+        clock = [0.0]
+
+        def heard_at(seconds):
+            start = max(clock[0], time.monotonic())
+            clock[0] = start + seconds
+            return start + delay
         for index, stream in enumerate(streams):          # one output stream
             position = 0
             if index and played_any and not should_stop():
                 # a short breath between pieces (each piece is a paragraph or a sentence), so a new
                 # topic doesn't crash straight into the last one
                 silence = int(SAMPLE_RATE * _piece_pause())
+                heard_at(silence / SAMPLE_RATE)
                 while silence > 0 and not should_stop():    # in small steps, so a stop is instant
                     step = min(silence, SAMPLE_RATE // 20)
                     out.write(b"\x00\x00" * step)
@@ -203,11 +213,14 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
                 if available_bytes > 0:
                     size = min(available_bytes, 4800) // 2 * 2  # 0.1 s at a time; whole samples only
                     if size == 0:
+                        if finished:      # BUG FIX: a stray half-sample at the end looped forever
+                            break
                         stream.wait_for(position + 2, 0.05)
                         continue
                     if not played_any and on_playing:
                         on_playing(True)
                     played_any = True
+                    at = heard_at(size / BYTES_PER_SECOND)       # when this piece starts being heard
                     out.write(bytes(stream.audio[position:position + size]))
                     position += size
                     if on_progress:
@@ -215,9 +228,7 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
                             whole = len(stream.audio) if stream.done.is_set() else \
                                 max(len(stream.audio), letters[index] * BYTES_PER_CHAR)
                         done_letters = sum(letters[:index]) + letters[index] * min(1.0, position / whole)
-                        # this block starts being heard `delay` from now, minus its own length
-                        _report(on_progress, done_letters / sum(letters),
-                                time.monotonic() + delay - size / BYTES_PER_SECOND)
+                        _report(on_progress, done_letters / sum(letters), at)
                 elif finished:
                     break
                 else:

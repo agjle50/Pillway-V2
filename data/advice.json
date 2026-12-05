@@ -316,5 +316,9 @@
   "plan_not_enough": {
     "en": "Thanks for your time today. I don't have enough to write a care plan that really fits you yet, so I've asked your pharmacist to give you a call. You can talk to me here any time.",
     "fr": "Merci pour votre temps aujourd'hui. Je n'ai pas encore assez d'information pour un plan de soins qui vous convienne vraiment, alors j'ai demandé à votre pharmacien de vous appeler. Vous pouvez me parler ici en tout temps."
+  },
+  "question_again": {
+    "en": "No worries, let me ask that another way.",
+    "fr": "Pas de souci, je vais le demander autrement."
   }
 }
