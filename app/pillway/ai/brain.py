@@ -145,9 +145,10 @@ def patient_context(record, limit=8):
         (session for session in record.get("sessions", []) if session.get("id") == session_id),
         None,
     )
+    conversation = _conversation_sessions(record, session_id)     # chat + call after a switch
     current_messages = (
         # "unsaid": a call reply dropped before Sarah said it (the patient talked on): never heard
-        [message for message in record["messages"] if message.get("session_id") == session_id
+        [message for message in record["messages"] if message.get("session_id") in conversation
          and not message.get("unsaid")]
         if session_id else [
             message for message in record["messages"] if not message.get("session_id")
@@ -159,7 +160,7 @@ def patient_context(record, limit=8):
 
     previous_interaction = None
     previous_session = (current_session or {}).get("previous_interaction")
-    if previous_session:
+    if previous_session and previous_session.get("session_id") not in conversation:
         previous_messages = [
             message for message in record["messages"]
             if message.get("session_id") == previous_session.get("session_id")
@@ -187,7 +188,29 @@ def patient_context(record, limit=8):
         "previous_interaction": previous_interaction,
         "health_profile": intake.for_ai(record),
         "reply_language": "French (Canada)" if record.get("language") == "fr" else "English",
+        "switched": _switch_note(record, current_session),
     }
+
+
+def _conversation_sessions(record, session_id):
+    """This session plus the ones it continues (a switch between chat and call is one conversation)."""
+    by_id = {s.get("id"): s for s in record.get("sessions", [])}
+    chain = []
+    while session_id and session_id not in chain and len(chain) < 10:
+        chain.append(session_id)
+        session_id = (by_id.get(session_id) or {}).get("continues")
+    return set(chain)
+
+
+def _switch_note(record, session):
+    """Tells the AI the patient just moved between chat and call (so it doesn't greet or start over)."""
+    if not session or not session.get("continues"):
+        return None
+    before = next((s for s in record.get("sessions", []) if s.get("id") == session["continues"]), {})
+    now_on = "a phone call" if session.get("kind") == "CALL" else "the chat"
+    was_on = "a phone call" if before.get("kind") == "CALL" else "the chat"
+    return (f"This conversation started in {was_on} and the patient moved to {now_on}. It is the SAME "
+            "conversation: don't greet them again or start over; carry on right where you were.")
 
 
 class Brain:

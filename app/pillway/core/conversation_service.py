@@ -12,6 +12,7 @@ What happens to one message:
 """
 
 import re
+from datetime import datetime
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -207,13 +208,21 @@ class ConversationService:
 
         def change(record):
             previous = self._previous_interaction(record)
+            latest = self._latest_conversation(record)      # counts Sarah's messages too
+            switch = self._is_switch(latest)
             for existing in record["sessions"]:
                 if existing.get("end") is None:
                     existing["end"] = session["start"]
             if previous:
                 session["previous_interaction"] = previous
+            if switch:          # chat <-> call a moment ago: the SAME conversation carries on
+                session["continues"] = latest["session_id"]
             record["sessions"].append(session)
             record["conversation"]["session_id"] = session["id"]
+            channel = "call" if kind.upper() == "CALL" else "chat"
+            if switch:
+                self._say_switch(record, latest, channel)
+                return
             if previous:   # a new conversation: an old "how bad is it?" is not waiting for an answer anymore
                 # (nor is an old "tell me more about it": "hi Sarah" on a new call is not a detail of it)
                 for key in ("symptom_check", "symptom_resume", "symptom_result", "pending_flag_followup"):
@@ -324,6 +333,53 @@ class ConversationService:
                 "flag_topic": flagged[-1] if flagged else "",   # a clean topic name, safe to say aloud
             }
         return None
+
+    @staticmethod
+    def _latest_conversation(record):
+        """The last session anything was said in (by the patient OR Sarah), and when. BUG FIX: a
+        switch to a call before the patient typed anything counted as no conversation, so the call
+        stayed silent (her "is now a good time?" was only in the chat)."""
+        by_session = {}
+        for message in record.get("messages", []):
+            if message.get("session_id"):
+                by_session.setdefault(message["session_id"], []).append(message)
+        for session in reversed(record.get("sessions", [])):
+            said = by_session.get(session["id"])
+            if said:
+                return {"session_id": session["id"], "kind": session.get("kind", "CHAT"),
+                        "at": session.get("end") or said[-1].get("time") or session.get("start")}
+        return None
+
+    @staticmethod
+    def _is_switch(previous):
+        """The patient moved between chat and call a moment ago (the last thing said was within
+        [check_ins] switch_continuity_minutes): one conversation, not a new visit."""
+        minutes = int(getattr(get_settings().check_ins, "switch_continuity_minutes", 15))
+        if not previous or minutes <= 0 or not previous.get("at"):
+            return False
+        try:
+            gap = datetime.fromisoformat(now_iso()) - datetime.fromisoformat(previous["at"])
+        except (TypeError, ValueError):
+            return False
+        return gap.total_seconds() <= minutes * 60
+
+    def _say_switch(self, record, previous, channel):
+        """One short line on the switch. On a call she also repeats the question she was waiting on
+        (the patient can't see the screen); in the chat it's right there above, so she doesn't."""
+        lang = record["language"]
+        said = [m for m in record["messages"] if m.get("session_id") == previous["session_id"]
+                and not m.get("unsaid")]
+        last = said[-1] if said else None
+        waiting = last_question(last["text"]) if last and last["role"] == "sarah" else ""
+        talked = any(m["role"] == "patient" for m in said)      # nothing said yet: no "where were we"
+        if channel == "call":
+            opener = advice("switched_to_call" if talked else "switched_to_call_fresh", lang)
+            text = (opener + "\n\n" + waiting) if waiting else advice("switched_to_call_open", lang)
+        else:
+            text = advice("switched_to_chat", lang)
+        quick = (last or {}).get("quick") if waiting else None
+        self._add_sarah(record, text, quick=quick, source="code", channel=channel, kind="switch")
+        debug_log.log("session", f"switched to {channel}: same conversation", waiting=bool(waiting))
 
     @staticmethod
     def _returning_greeting(record, previous):

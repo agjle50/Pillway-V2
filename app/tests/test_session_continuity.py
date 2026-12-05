@@ -12,7 +12,7 @@ from pillway.storage.patient_store import PatientStore, now_iso  # noqa: E402
 
 class SessionContinuityTests(unittest.TestCase):
     def setUp(self):
-        use_temp_settings()
+        use_temp_settings().check_ins.switch_continuity_minutes = 0   # each session = a new visit
         self.store = PatientStore()
         self.service = ConversationService(store=self.store, brain=Brain())
         self.service.accept_consent("maria")
@@ -101,7 +101,7 @@ class ResumeCheckInTests(unittest.TestCase):
     """Hanging up in the middle of the check-in and calling back continues the 12 questions."""
 
     def setUp(self):
-        use_temp_settings()
+        use_temp_settings().check_ins.switch_continuity_minutes = 0   # each session = a new visit
         self.store = PatientStore()
         self.service = ConversationService(store=self.store, brain=Brain())
         self.service.accept_consent("maria")
@@ -156,3 +156,78 @@ class ResumeCheckInTests(unittest.TestCase):
         svc.start_session("maria", "CHAT")         # they talked since: a new welcome is fine
         welcomes = [m for m in store.load("maria")["messages"] if m.get("kind") == "welcome_back"]
         self.assertEqual(len(welcomes), 2)
+
+
+class ChatCallSwitchTests(unittest.TestCase):
+    """Switching between chat and call mid-conversation is ONE conversation: Sarah carries on."""
+
+    def setUp(self):
+        from tests.helpers import use_temp_settings
+        from pillway.core.conversation_service import ConversationService
+        use_temp_settings()
+        self.service = ConversationService()
+        self.service.accept_consent("maria", True)
+
+    def chat_until_protein_question(self):
+        chat = self.service.start_session("maria", "CHAT")
+        self.service.start_check_in("maria", "chat")
+        for text in ("sure", "no changes", "i eat pretty well"):
+            self.service.handle_message("maria", text, "chat")
+        self.service.end_session("maria", chat)
+
+    def said_in(self, session_id):
+        record = self.service.store.load("maria")
+        return [m["text"] for m in record["messages"] if m.get("session_id") == session_id]
+
+    def test_chat_to_call_repeats_the_question_and_carries_on(self):
+        self.chat_until_protein_question()
+        call = self.service.start_session("maria", "CALL")
+        said = self.said_in(call)
+        self.assertEqual(len(said), 1)
+        self.assertIn("where were we", said[0])
+        self.assertIn("limit protein", said[0])                 # the question she was waiting on
+        self.assertNotIn("good to hear from you again", said[0])
+        record = self.service.handle_message("maria", "no, never", "call")
+        self.assertIn("protein_limit", record["conversation"]["answers"])   # answered the right question
+
+    def test_call_to_chat_says_one_short_line(self):
+        self.chat_until_protein_question()
+        call = self.service.start_session("maria", "CALL")
+        self.service.end_session("maria", call)
+        chat = self.service.start_session("maria", "CHAT")
+        said = self.said_in(chat)
+        self.assertEqual(len(said), 1)
+        self.assertNotIn("?", said[0])                            # the question is right above it
+
+    def test_the_ai_sees_the_whole_conversation_and_knows_about_the_switch(self):
+        from pillway.ai.brain import patient_context
+        self.chat_until_protein_question()
+        self.service.start_session("maria", "CALL")
+        context = patient_context(self.service.store.load("maria"))
+        texts = " ".join(m["text"] for m in context["recent_messages"])
+        self.assertIn("i eat pretty well", texts)                 # said in the chat
+        self.assertIn("SAME conversation", context["switched"])
+
+    def test_switching_before_saying_anything_is_not_silent(self):
+        chat = self.service.start_session("maria", "CHAT")
+        self.service.start_check_in("maria", "chat")
+        self.service.end_session("maria", chat)
+        call = self.service.start_session("maria", "CALL")
+        said = self.said_in(call)
+        self.assertEqual(len(said), 1)
+        self.assertIn("Is now a good time?", said[0])
+        self.assertNotIn("where were we", said[0])
+
+    def test_coming_back_much_later_is_a_new_visit(self):
+        from datetime import datetime, timedelta
+        self.chat_until_protein_question()
+        old = (datetime.fromisoformat(self.service.store.load("maria")["sessions"][-1]["end"])
+               - timedelta(hours=3)).isoformat()
+
+        def age(record):
+            record["sessions"][-1]["end"] = old
+            for message in record["messages"]:
+                message["time"] = old
+        self.service.store.update("maria", age)
+        call = self.service.start_session("maria", "CALL")
+        self.assertIn("Want to finish our check-in?", self.said_in(call)[-1])
