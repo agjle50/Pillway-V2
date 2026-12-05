@@ -200,6 +200,7 @@ SCHEMA = {
         "check_in_messages_file": ("data/check_in_messages.json", str, None),
         "resume_unfinished_check_in": (True, bool, None),
         "welcome_back_message": (True, bool, None),
+        "switch_continuity_minutes": (15, int, (0, 1440)),
     },
     "branding": {
         "app_name": ("Pillway", str, None),

@@ -200,7 +200,7 @@ class SweepFixTests(unittest.TestCase):
     """Second-pass review: problems found in the first round of fixes."""
 
     def setUp(self):
-        use_temp_settings()
+        use_temp_settings().check_ins.switch_continuity_minutes = 0   # each session = a new visit
         self.service = ConversationService()
         self.service.submit_intake("maria", GOOD_FORM)
         self.service.accept_consent("maria")

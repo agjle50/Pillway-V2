@@ -486,6 +486,10 @@ resume_unfinished_check_in = true
 # true = coming back after a conversation, Sarah says ONE short "welcome back" (wording in
 # data/advice.json). She says it only once until the patient replies, however often the chat opens.
 welcome_back_message = true
+# Switching between chat and call within this many minutes = the SAME conversation: Sarah carries on
+# where you were (on a call she repeats the question she was waiting on) instead of starting over.
+# 0 = every switch is a new conversation.
+switch_continuity_minutes = 15
 
 
 # -----------------------------------------------------------------------------

@@ -328,5 +328,21 @@
   "check_in_later": {
     "en": "No problem at all, we can do it another time. I'm here if you need anything.",
     "fr": "Aucun problème, on le fera une autre fois. Je suis là si vous avez besoin de quoi que ce soit."
+  },
+  "switched_to_call": {
+    "en": "Hey, it's me! Okay, so where were we...",
+    "fr": "Allô, c'est moi! Alors, où en étions-nous..."
+  },
+  "switched_to_call_open": {
+    "en": "Hey, it's me! Same chat, just out loud now. What's on your mind?",
+    "fr": "Allô, c'est moi! On continue, mais de vive voix. Qu'est-ce qui vous préoccupe?"
+  },
+  "switched_to_chat": {
+    "en": "Picking up right here in the chat, no rush.",
+    "fr": "On continue ici dans le clavardage, prenez votre temps."
+  },
+  "switched_to_call_fresh": {
+    "en": "Hi, it's Sarah! Nice to hear you.",
+    "fr": "Allô, c'est Sarah! Contente de vous entendre."
   }
 }
