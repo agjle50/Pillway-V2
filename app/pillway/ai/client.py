@@ -77,9 +77,7 @@ class AIClient:
         elif ai.provider == "openai_compatible" and (self.settings.api_key or local):
             from .deepseek import OpenAICompatibleClient
             self._sdk = OpenAICompatibleClient(self.settings.api_key, ai.timeout_seconds, base_url=ai.base_url,
-                                               deepseek_thinking="deepseek.com" in ai.base_url, json_mode=ai.json_mode,
-                                               reuse_connections=getattr(ai, "reuse_connections", False),
-                                               stream=getattr(ai, "stream_call_replies", False))
+                                               deepseek_thinking="deepseek.com" in ai.base_url, json_mode=ai.json_mode)
         elif not self.settings.api_key:
             name = PROVIDER_NAMES[self.settings.ai.provider]
             self.unavailable_reason = f"No {name} API key found, so the app is using demo mode."
@@ -88,9 +86,7 @@ class AIClient:
         elif self.settings.ai.provider == "deepseek":
             from .deepseek import DeepSeekClient
             self._sdk = DeepSeekClient(self.settings.api_key, self.settings.ai.timeout_seconds,
-                                       base_url=ai.base_url or "https://api.deepseek.com", json_mode=ai.json_mode,
-                                       reuse_connections=getattr(ai, "reuse_connections", False),
-                                       stream=getattr(ai, "stream_call_replies", False))
+                                       base_url=ai.base_url or "https://api.deepseek.com", json_mode=ai.json_mode)
         else:
             try:
                 from google import genai
@@ -130,21 +126,8 @@ class AIClient:
                 "max_output_tokens": max_tokens, "thinking_level": thinking, "timeout_seconds": timeout,
                 "temperature": temperature}
 
-    def warm(self, count=None):
-        """Open connections to the AI service ahead of time (see ai/connections.py). Never blocks."""
-        sdk = self._sdk
-        if not getattr(sdk, "reuse_connections", False):
-            return
-        from . import connections
-        from .deepseek import ENDPOINT
-        count = getattr(self.settings.ai, "warm_connections", 3) if count is None else count
-        connections.warm(sdk.base_url + ENDPOINT, count)
-
-    def complete(self, job, system_text, user_text, schema, profile=None, on_partial=None):
-        """Ask the AI and return (clean_json, status). status is "ok" or "unavailable".
-
-        on_partial(raw text so far): called while a streamed reply arrives (services that can
-        stream; others just answer at the end). Only a hint: the final answer is still checked whole."""
+    def complete(self, job, system_text, user_text, schema, profile=None):
+        """Ask the AI and return (clean_json, status). status is "ok" or "unavailable"."""
         if not self.available:
             return None, UNAVAILABLE
         request = self.build_request(job, system_text, user_text, profile)
@@ -157,7 +140,7 @@ class AIClient:
         for attempt in range(self.settings.ai.retries + 1):
             started = time.monotonic()
             try:
-                data = parse(self._send(request, on_partial), schema)
+                data = parse(self._send(request), schema)
                 self._log_timing(job, started, "ok")
                 return data, OK
             except InvalidAIOutput as problem:  # retry once with a firm reminder
@@ -195,7 +178,7 @@ class AIClient:
             raise ValueError("the AI answered, but not in the JSON format Sarah needs (check json_mode in settings.toml)")
         return text
 
-    def _send(self, request, on_partial=None):
+    def _send(self, request):
         config = {"system_instruction": request["system"], "max_output_tokens": request["max_output_tokens"],
                   "response_mime_type": "application/json",
                   "thinking_config": {"thinking_level": request["thinking_level"]}}
@@ -203,8 +186,6 @@ class AIClient:
             config["temperature"] = request["temperature"]
         if request.get("timeout_seconds"):
             config["http_options"] = {"timeout": int(request["timeout_seconds"] * 1000)}
-        if on_partial and getattr(self._sdk, "can_stream", False):
-            config["on_partial"] = on_partial      # only our own connector knows this (never Gemini's)
         try:
             response = self._sdk.models.generate_content(model=request["model"], contents=request["contents"],
                                                          config=config)
