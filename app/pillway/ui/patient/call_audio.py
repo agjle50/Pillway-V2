@@ -531,13 +531,19 @@ class CallAudioMixin:
             return
         state = self.call_state
 
-        def prepare(text, lang):
+        def prepare(text, lang, partial=False):
+            """partial: the AI is still writing `text`: only its finished sentences are voiced."""
             if state.get("speaker_enabled") and self.call_open:
                 from ...voice import deepseek_voice, natural_voice
                 voice = state.get("voice")               # only ever the call's locked voice
-                if voice == "deepseek":
+                if voice == "deepseek" and partial:
+                    if deepseek_voice.prepare_settled(text):
+                        debug_log.log("voice", "voicing her first sentence early (the AI is still writing)")
+                elif voice == "deepseek":
                     debug_log.log("voice", "voicing the reply early with DeepSeek (while safety checks finish)")
                     deepseek_voice.prepare(text)
+                elif partial:
+                    return                               # the Microsoft voice only prepares whole replies
                 elif voice == "microsoft":
                     debug_log.log("voice", "voicing the reply early (while safety checks finish)")
                     natural_voice.prewarm(text, lang)

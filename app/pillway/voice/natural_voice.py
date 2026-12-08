@@ -177,23 +177,53 @@ def _log(message, **details):
         pass
 
 
-def chunks_for(text, lang="en"):
+def chunks_for(text, lang="en", split_first=False):
     """The pieces Sarah's reply is voiced in: one per PARAGRAPH (never mid-sentence).
 
     A reply is normally one paragraph = one smooth piece. Lines the app adds after the AI's reply
     ("I've shared this with your pharmacist...") are their own paragraph, so the AI's part can be
     voiced in advance (prewarm) while the safety checks finish, and still match exactly.
+    split_first: each paragraph's first sentence(s) become their own piece (see first_and_rest).
     """
+    return [chunk for chunk, _new_paragraph in pieces_for(text, lang, split_first)]
+
+
+def pieces_for(text, lang="en", split_first=False):
+    """chunks_for, plus whether each piece starts a new paragraph (a longer breath before it)."""
     pieces = []
     for paragraph in re.split(r"\n\s*\n", text or ""):
         spoken = speech_text(paragraph, lang)
         if not spoken:
             continue
-        if pieces and len(pieces[-1]) < 25:          # a tiny paragraph joins the next one
-            pieces[-1] = f"{pieces[-1]} {spoken}"
+        if pieces and len(pieces[-1][0]) < 25:          # a tiny paragraph joins the next one
+            pieces[-1] = (f"{pieces[-1][0]} {spoken}", pieces[-1][1])
         else:
-            pieces.extend(sentences(spoken))
+            parts = first_and_rest(spoken) if split_first else sentences(spoken)
+            pieces.extend((part, n == 0) for n, part in enumerate(parts))
     return pieces
+
+
+def first_and_rest(spoken):
+    """SPEED: [first sentence(s), the rest], so the voice can start on the first piece while the AI
+    is still writing the rest. The first piece ends at the first sentence end at or after
+    voice_first_piece_chars letters; a short rest (or no sentence end yet) stays in one piece.
+
+    It never depends on text AFTER the cut, so the first piece found in a half-written reply is
+    exactly the first piece of the finished one (what lets it be voiced early)."""
+    call = get_settings().call
+    least = int(getattr(call, "voice_first_piece_chars", 30))
+    least_rest = int(getattr(call, "voice_rest_piece_chars", 20))
+    for end in re.finditer(r"[.!?](?=\s)", spoken):
+        if end.end() >= least:
+            first, rest = spoken[:end.end()].strip(), spoken[end.end():].strip()
+            return [first, rest] if len(rest) >= least_rest else [spoken.strip()]
+    return [spoken.strip()]
+
+
+def settled_chunks(text, lang="en", split_first=True):
+    """The pieces of a reply that is still being written that can't change any more: all but the
+    last (the last may still grow, or be joined with what comes next)."""
+    return chunks_for(text, lang, split_first)[:-1]
 
 
 def prewarm(text, lang="en"):

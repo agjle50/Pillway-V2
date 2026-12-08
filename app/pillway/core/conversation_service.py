@@ -787,16 +787,28 @@ class ConversationService:
         """followup_flag_id: this message adds details to an urgent problem already sent to the
         pharmacist, so it gets no second alert and no second urgent speech: Sarah replies herself."""
         record = self.store.load(patient_id)
+        early = {}
+        if channel == "call" and self.prepare_voice and getattr(get_settings().ai, "stream_call_replies", True):
+            prepare, lang = self.prepare_voice, record["language"]
+
+            def on_reply(so_far):
+                # SPEED: the AI is still writing; her voice starts getting ready on the first sentence.
+                # Only GETTING READY: nothing is played until the whole reply passed the checks below.
+                # humanize: the exact text she will say (the voice pieces must match it letter for letter)
+                prepare(humanize(so_far), lang, partial=True)
+            early["on_reply"] = on_reply
         with ThreadPoolExecutor(max_workers=2) as pool:
             flag_job = pool.submit(self.brain.flag_check, record, text, layer1)
             talk_job = pool.submit(self.brain.converse, record, text, channel, self._checklist(record),
-                                   self._facts(record))
+                                   self._facts(record), **early)
             talk, status = talk_job.result()
             if status == "ok" and talk and parse.is_medication_question(text):
                 talk["medication_question"] = True   # the pharmacist ALWAYS gets medication questions
             if channel == "call" and self.prepare_voice and status == "ok" and (talk or {}).get("reply"):
                 try:   # start voicing now; it is only PLAYED after the safety checks below pass
-                    self.prepare_voice(talk["reply"], record["language"])
+                    # BUG FIX: voiced as she will say it (humanize). Before, a reply with a dash was
+                    # voiced twice: the early copy had the dash, the spoken one didn't, so it never matched.
+                    self.prepare_voice(humanize(talk["reply"]), record["language"])
                 except Exception:
                     pass
             layer2, flag_status = flag_job.result()
