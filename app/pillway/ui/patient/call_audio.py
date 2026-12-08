@@ -141,6 +141,17 @@ def turn_max_wait():
         return 8.0
 
 
+def warm_connections(app):
+    """Open connections to the AI service ahead of time (ai/connections.py), so the reply, the safety
+    check and the voice don't each wait for a handshake. Background only; never fails the call."""
+    try:
+        client = app.service.brain.client
+        if app.service.brain.live:
+            client.warm()
+    except Exception:
+        pass
+
+
 def drop_unsaid_reply(self):
     """Before sending more words: forget Sarah's reply to the patient's last words if she hasn't
     started saying it (it's out of date now). Returns True when the new words must wait a moment,
@@ -268,6 +279,7 @@ class CallAudioMixin:
         connect = getattr(self, "_connect_prewarm", None)
         if connect:
             connect()
+        warm_connections(self)
         self._tick_call()
 
     def call_elapsed(self):
@@ -330,6 +342,7 @@ class CallAudioMixin:
             elif event == "speech" and not state["muted"]:
                 if value:   # their voice was just detected: show it at once, before any words are ready
                     state["last_voice"] = time.monotonic()
+                    warm_connections(self)    # their reply will need the AI soon: connect now
                     if not state.get("partial") or state.get("partial") == "…":
                         self._set_live_words(" ".join(state["heard"] + ["…"]))
             elif event == "partial" and value and not state["muted"]:

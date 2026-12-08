@@ -12,6 +12,7 @@ def use_temp_settings(demo_mode=True, **overrides):
     settings.storage.data_folder = tempfile.mkdtemp(prefix="pillway-test-")
     settings.ai.demo_mode = demo_mode
     settings.api_key = ""
+    settings.ai.reuse_connections = False   # tests fake urllib: never open real connections
     for dotted, value in overrides.items():
         section, key = dotted.split("__")
         setattr(getattr(settings, section), key, value)

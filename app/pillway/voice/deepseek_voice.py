@@ -78,25 +78,37 @@ class VoiceStream:
         body = json.dumps({"text": self.text, "voice_id": settings.call.deepseek_voice or "stella",
                            "format": "pcm", "filter_markdown": True}).encode("utf-8")
         url = getattr(settings.call, "deepseek_voice_url", "") or TTS_URL
-        request = urllib.request.Request(url, data=body, method="POST", headers={
-            "Content-Type": "application/json", "Authorization": f"Bearer {settings.api_key}"})
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {settings.api_key}"}
+        timeout = getattr(settings.call, "deepseek_voice_timeout_seconds", 15)
         try:
-            with urllib.request.urlopen(request, timeout=getattr(settings.call, "deepseek_voice_timeout_seconds", 15),
-                                        context=_ssl_context()) as response:
-                while True:
-                    piece = response.read1(9600) if hasattr(response, "read1") else response.read(9600)
-                    if not piece:
-                        break
-                    with self.changed:
-                        if self.first_audio_after is None:
-                            self.first_audio_after = time.monotonic() - self.started
-                        self.audio.extend(piece)
-                        self.changed.notify_all()
+            from ..ai import connections
+            if connections.usable(url):
+                # SPEED: a connection kept open (and opened ahead of time) skips the handshake
+                with connections.post(url, body, headers, timeout) as response:
+                    if response.status >= 400:
+                        detail = response.read()[:200].decode("utf-8", "replace")
+                        raise RuntimeError(f"HTTP {response.status}: {detail}")
+                    self._read_all(response)
+            else:
+                request = urllib.request.Request(url, data=body, method="POST", headers=headers)
+                with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as response:
+                    self._read_all(response)
         except Exception as error:   # wrong key, no balance, busy, network...
             self.error = error
         finally:
             with self.changed:
                 self.done.set()
+                self.changed.notify_all()
+
+    def _read_all(self, response):
+        while True:
+            piece = response.read1(9600) if hasattr(response, "read1") else response.read(9600)
+            if not piece:
+                break
+            with self.changed:
+                if self.first_audio_after is None:
+                    self.first_audio_after = time.monotonic() - self.started
+                self.audio.extend(piece)
                 self.changed.notify_all()
 
     def wait_for(self, size, timeout):
