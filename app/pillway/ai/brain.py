@@ -247,16 +247,13 @@ class Brain:
                 f"messages were in another language).\n\n"
                 f"<patient_message>\n{redact_text(text, record['profile'])}\n</patient_message>")
         job = "call" if channel == "call" else "chat"
-        on_partial = None
-        if on_reply:
+        def on_partial(raw):
             from .parsers import partial_reply
-
-            def on_partial(raw):
-                so_far = partial_reply(raw)
-                if so_far:
-                    on_reply(restore_name(so_far, record["profile"]))
+            so_far = partial_reply(raw)
+            if so_far:
+                on_reply(restore_name(so_far, record["profile"]))
         data, status = self.client.complete(job, conversation_system_prompt(record["language"], channel), user, "converse",
-                                            profile=record["profile"], on_partial=on_partial)
+                                            profile=record["profile"], on_partial=on_partial if on_reply else None)
         if status == OK:
             data["reply"] = restore_name(data["reply"], record["profile"])
             data["heard_as"] = restore_name(data.get("heard_as", ""), record["profile"])

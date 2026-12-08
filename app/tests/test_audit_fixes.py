@@ -524,3 +524,33 @@ class EarlyGuessBumpTests(unittest.TestCase):
         self.assertEqual(len(runs), 1)                  # ONE Whisper run: the early guess was used
         timing = [k for message, k in logs if message == "transcribed"]
         self.assertTrue(timing[0]["early_guess"])
+
+
+class NewsInTheReadyAnswerTests(unittest.TestCase):
+    """From the stage rehearsal: Sarah asked "is now a good time?" and Maria answered with news ("I've
+    been feeling dizzy and my doctor started me on a new pill"). Offline, Sarah said "Perfect, let's
+    ease into it." and the dizziness and the new pill were lost. News in that answer IS the answer to
+    "anything new?": it is kept and the check-in moves on."""
+
+    def setUp(self):
+        use_temp_settings()
+        self.service = ConversationService()
+        self.service.submit_intake("maria", GOOD_FORM)
+        self.service.accept_consent("maria")
+        self.service.start_check_in("maria")
+
+    def test_news_is_kept_and_the_questions_start(self):
+        self.assertEqual(self.service.store.load("maria")["conversation"]["stage"], "ready")
+        record = self.service.handle_message("maria", "I've been feeling dizzy and my doctor started me on a new pill")
+        updates = " ".join(u["text"].lower() for u in record["summary_updates"])
+        self.assertIn("dizziness", updates)
+        self.assertIn("medication", updates)
+        self.assertEqual(record["conversation"]["stage"], "questions")
+
+    def test_a_plain_yes_still_asks_what_is_new(self):
+        record = self.service.handle_message("maria", "sure go ahead")
+        self.assertEqual(record["conversation"]["stage"], "changes")
+
+    def test_not_now_still_waits(self):
+        record = self.service.handle_message("maria", "not right now, sorry")
+        self.assertEqual(record["conversation"]["stage"], "ready")

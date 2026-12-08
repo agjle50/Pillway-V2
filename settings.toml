@@ -124,8 +124,9 @@ care_plan_timeout_seconds = 60
 # the "handshake" a fresh connection needs (often 0.2-0.6 s). false = a new connection every time.
 # (Behind a network proxy the app always uses a new connection, as before.)
 reuse_connections = true
-# A connection unused for longer than this is opened again rather than reused (servers close idle ones).
-keep_connections_seconds = 50.0
+# A connection unused for longer than this is opened again rather than reused (servers and home routers
+# drop idle ones; a router may do it silently, so keep this well under a minute).
+keep_connections_seconds = 30.0
 # During a call, open this many connections AHEAD of time (when the call starts and the moment the
 # patient starts talking), so Sarah's reply, the safety check and her voice all start instantly. 0 = off.
 warm_connections = 3

@@ -45,7 +45,7 @@ def _settings():
 
 
 def _max_idle():
-    return float(getattr(_settings(), "keep_connections_seconds", 50.0))
+    return float(getattr(_settings(), "keep_connections_seconds", 30.0))
 
 
 def enabled():

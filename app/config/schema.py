@@ -48,7 +48,7 @@ SCHEMA = {
         "call_timeout_seconds": (10, int, (2, 60)),
         "care_plan_timeout_seconds": (60, int, (10, 300)),
         "reuse_connections": (True, bool, None),
-        "keep_connections_seconds": (50.0, float, (5.0, 600.0)),
+        "keep_connections_seconds": (30.0, float, (5.0, 600.0)),
         "warm_connections": (3, int, (0, 8)),
         "stream_call_replies": (True, bool, None),
         "thinking_extra_tokens": (6000, int, (0, 32000)),

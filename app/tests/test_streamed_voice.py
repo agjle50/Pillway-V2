@@ -227,3 +227,31 @@ class ReusedVoiceTests(unittest.TestCase):
         silence = int(deepseek_voice.SAMPLE_RATE * 0.15)
         self.assertGreater(sum(FakeOutput.written), 2 * 9600)        # both pieces were played
         self.assertLess(sum(FakeOutput.written), 2 * 9600 + silence * 2 + 1)   # with the short sentence breath
+
+
+class CallScreenRoutingTests(unittest.TestCase):
+    """The call screen's prepare(): which voice gets the half-written reply."""
+
+    def prepare_fn(self, voice):
+        from pillway.ui.patient.call_audio import CallAudioMixin
+        app = SimpleNamespace(service=SimpleNamespace(prepare_voice=None), call_open=True,
+                              call_state={"speaker_enabled": True, "voice": voice})
+        CallAudioMixin._connect_prewarm(app)
+        return app.service.prepare_voice
+
+    def test_deepseek_voices_the_settled_sentence_early_and_microsoft_waits(self):
+        from unittest.mock import patch
+        use_temp_settings()
+        prepare = self.prepare_fn("deepseek")
+        with patch("pillway.voice.deepseek_voice.prepare_settled", return_value=1) as settled, \
+                patch("pillway.voice.deepseek_voice.prepare") as whole:
+            prepare("Hey hey. You up for finishing the check-in? It's qu", "en", partial=True)
+            prepare("Hey hey. You up for finishing the check-in? It's quick.", "en")
+        settled.assert_called_once()
+        whole.assert_called_once_with("Hey hey. You up for finishing the check-in? It's quick.")
+        prepare = self.prepare_fn("microsoft")
+        with patch("pillway.voice.natural_voice.prewarm") as prewarm:
+            prepare("Hey hey. You up for finishing the check-in? It's qu", "en", partial=True)
+            prewarm.assert_not_called()                 # half a reply is never prewarmed
+            prepare("Hey hey. All done.", "en")
+            prewarm.assert_called_once()
