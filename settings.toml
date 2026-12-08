@@ -471,6 +471,15 @@ live_transcript_every_seconds = 0.6
 # ---- Sarah's voice ----
 # A short breath (seconds) between paragraphs, e.g. before "Oh, and by the way...". 0 = no pause.
 pause_between_topics_seconds = 0.45
+# SPEED: Sarah's first sentence is voiced as its own piece, so (with stream_call_replies in [ai]) her
+# voice gets ready on it while the AI is still writing the rest. false = each paragraph is one piece.
+voice_first_sentence_early = true
+# The first piece ends at the first sentence end after this many letters (too short sounds choppy).
+voice_first_piece_chars = 30
+# A rest shorter than this many letters stays with the first piece (no tiny second piece).
+voice_rest_piece_chars = 20
+# A short breath (seconds) between the first piece and the rest of the same paragraph.
+pause_between_sentences_seconds = 0.15
 # Sarah's voice (blank prefers an installed female voice; set a name to override) and speed (words per minute).
 sarah_voice = ""
 sarah_speech_rate = 165

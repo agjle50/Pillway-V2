@@ -233,8 +233,11 @@ class Brain:
                 f"<patient_message>\n{redact_text(message, record['profile'])}\n</patient_message>")
         return self.client.complete(job, system, user, schema, profile=record["profile"])
 
-    def converse(self, record, text, channel, checklist, facts):
-        """Natural mode: Sarah's whole reply, written freely. Returns (data, status)."""
+    def converse(self, record, text, channel, checklist, facts, on_reply=None):
+        """Natural mode: Sarah's whole reply, written freely. Returns (data, status).
+
+        on_reply(reply so far): told while a streamed reply is still being written (calls), so her
+        voice can get ready early. A hint only: the finished reply is what gets checked and said."""
         if not self.live:
             return None, "unavailable"
         context = patient_context(record, limit=14)
@@ -246,8 +249,16 @@ class Brain:
                 f"messages were in another language).\n\n"
                 f"<patient_message>\n{redact_text(text, record['profile'])}\n</patient_message>")
         job = "call" if channel == "call" else "chat"
+        on_partial = None
+        if on_reply:
+            from .parsers import partial_reply
+
+            def on_partial(raw):
+                so_far = partial_reply(raw)
+                if so_far:
+                    on_reply(restore_name(so_far, record["profile"]))
         data, status = self.client.complete(job, conversation_system_prompt(record["language"], channel), user, "converse",
-                                            profile=record["profile"])
+                                            profile=record["profile"], on_partial=on_partial)
         if status == OK:
             data["reply"] = restore_name(data["reply"], record["profile"])
             data["heard_as"] = restore_name(data.get("heard_as", ""), record["profile"])
