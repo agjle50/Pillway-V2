@@ -209,25 +209,32 @@ class ConversationService:
         def change(record):
             previous = self._previous_interaction(record)
             latest = self._latest_conversation(record)      # counts Sarah's messages too
-            switch = self._is_switch(latest)
+            # BUG FIX ("Picking up right here in the chat" every time the chat was opened): only a
+            # real move between chat and call is a switch. Chat -> chat (or call -> call) is not.
+            recent = self._is_switch(latest)
+            switch = recent and latest["kind"].upper() != kind.upper()
+            channel = "call" if kind.upper() == "CALL" else "chat"
+            # back in the chat a moment later: the chat is right there on screen, nothing to say
+            # (BUG FIX: "Hey Maria, good to hear from you again!" each time the chat was reopened)
+            back_in_chat = recent and not switch and channel == "chat"
             for existing in record["sessions"]:
                 if existing.get("end") is None:
                     existing["end"] = session["start"]
             if previous:
                 session["previous_interaction"] = previous
-            if switch:          # chat <-> call a moment ago: the SAME conversation carries on
+            if switch or back_in_chat:      # a moment ago: the SAME conversation carries on
                 session["continues"] = latest["session_id"]
             record["sessions"].append(session)
             record["conversation"]["session_id"] = session["id"]
-            channel = "call" if kind.upper() == "CALL" else "chat"
             if switch:
                 self._say_switch(record, latest, channel)
+                return
+            if back_in_chat:
                 return
             if previous:   # a new conversation: an old "how bad is it?" is not waiting for an answer anymore
                 # (nor is an old "tell me more about it": "hi Sarah" on a new call is not a detail of it)
                 for key in ("symptom_check", "symptom_resume", "symptom_result", "pending_flag_followup"):
                     record["conversation"].pop(key, None)
-            channel = "call" if kind.upper() == "CALL" else "chat"
             # on a call she always says hello (silence on a phone call is odd); in the chat only once
             welcome = getattr(get_settings().check_ins, "welcome_back_message", True) and \
                 (channel == "call" or not self._already_welcomed(record))
@@ -886,7 +893,10 @@ class ConversationService:
             # BUG FIX: "Okay." / "wait, what?" / a question back used to be saved as the answer, and the
             # question was then never asked again. Not when it isn't an answer, nor when the AI is
             # asking the same question again (it knows it's still open).
-            if (last and last in known and last not in convo["answers"] and last not in reported
+            # Only while the questions are under way: during "ready" Sarah is just asking if now is a
+            # good time, so a "Hey." must not be saved as the answer to the question left open last time.
+            if (last and convo["stage"] in ("questions", "wrap_up") and last in known and last not in convo["answers"]
+                    and last not in reported
                     and not talk.get("small_talk") and not talk.get("medication_question")
                     and talk.get("asking") != last and not parse.is_non_answer(heard)):
                 talk.setdefault("answered", []).append({"id": last, "value": heard.strip()})
