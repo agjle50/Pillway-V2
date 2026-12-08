@@ -422,3 +422,105 @@ class EverySettingIsInTheFileTests(unittest.TestCase):
         missing = [f"[{section}] {key}" for section, keys in SCHEMA.items() for key in keys
                    if (section, key) not in legacy and key not in data.get(section, {})]
         self.assertEqual(missing, [], "add these to settings.toml (with a comment)")
+
+
+class EarlyGuessBumpTests(unittest.TestCase):
+    """From a real call: "No." took 2.6 s to write down instead of ~1 s. A tiny sound after it (a
+    breath, a click) made the early guess "out of date", so Whisper had to start over, AND the new
+    run waited behind the old one. A sound too quiet to be speech no longer throws the guess away."""
+
+    QUIET, BUMP, SPEECH = 0.001, 0.013, 0.2     # 0.013: above "quiet" (0.012), below "speech" (0.015)
+
+    def run_levels(self, levels):
+        from pillway.voice.whisper_input import Segmenter
+        block, segmenter, events = b"\x01\x00" * 1600, Segmenter(0.8), []
+        for index, level in enumerate(levels):
+            pause_before = segmenter.pause
+            finished = segmenter.feed(block, level)
+            if segmenter.early_audio():
+                events.append(("early", segmenter.pause))
+            if finished:
+                events.append(("final", pause_before))
+        return events
+
+    def test_a_breath_after_the_words_keeps_the_early_guess(self):
+        events = self.run_levels([self.QUIET] * 5 + [self.SPEECH] * 8 + [self.QUIET] * 3 + [self.BUMP]
+                                 + [self.QUIET] * 9)
+        early = [pause for kind, pause in events if kind == "early"]
+        final = [pause for kind, pause in events if kind == "final"]
+        self.assertEqual(len(final), 1)
+        self.assertEqual(early[0], final[0])            # the first guess still counts
+
+    def test_real_words_after_the_guess_still_make_it_out_of_date(self):
+        events = self.run_levels([self.QUIET] * 5 + [self.SPEECH] * 8 + [self.QUIET] * 3 + [self.SPEECH] * 3
+                                 + [self.QUIET] * 9)
+        early = [pause for kind, pause in events if kind == "early"]
+        final = [pause for kind, pause in events if kind == "final"]
+        self.assertNotEqual(early[0], final[0])
+        self.assertEqual(early[-1], final[0])
+
+    def test_a_long_murmur_after_the_guess_makes_it_out_of_date(self):
+        """More than a moment of sound (it could be soft words): write it all down again, to be safe."""
+        events = self.run_levels([self.QUIET] * 5 + [self.SPEECH] * 8 + [self.QUIET] * 3 + [self.BUMP] * 4
+                                 + [self.QUIET] * 9)
+        early = [pause for kind, pause in events if kind == "early"]
+        final = [pause for kind, pause in events if kind == "final"]
+        self.assertNotEqual(early[0], final[0])
+
+    def test_the_whole_listener_runs_whisper_once_on_a_slow_computer(self):
+        """The real case end to end: Whisper takes 1 s per run (a slow CPU). The breath must not cost
+        a second run, and the words must come from the early guess."""
+        import queue
+        import sys
+        import threading
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from pillway.voice import whisper_input
+        settings = use_temp_settings()
+        settings.call.live_transcript = False          # only the real transcriptions are counted
+        runs = []
+
+        def raw(value):
+            return int(value).to_bytes(2, "little", signed=True) * whisper_input.BLOCK
+
+        quiet, bump, loud = raw(1), raw(78), raw(12288)   # levels ~0.0002, 0.013, 1.0
+
+        class Stream:
+            def __init__(self, callback=None, **_):
+                self.callback = callback
+
+            def __enter__(self):
+                def feed():
+                    for block in [quiet] * 5 + [loud] * 8 + [quiet] * 3 + [bump] + [quiet] * 12:
+                        self.callback(block, 0, None, None)
+                        time.sleep(0.1)                 # real time: one block = 0.1 s
+                    time.sleep(1.5)
+                    listener.stop_event.set()
+                threading.Thread(target=feed, daemon=True).start()
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class Model:
+            def transcribe(self, audio, **_):
+                runs.append(len(audio))
+                time.sleep(1.0)
+                return [SimpleNamespace(text=" No.", no_speech_prob=0.05, avg_logprob=-0.2)], None
+
+        listener = SimpleNamespace(events=queue.Queue(), stop_event=threading.Event(), muted_event=threading.Event(),
+                                   transcribe=True, device=None, language="en")
+        logs = []
+        with patch.dict(sys.modules, {"sounddevice": SimpleNamespace(RawInputStream=Stream)}), \
+                patch("pillway.debug_log.log", lambda *a, **k: logs.append((a[1], k))):
+            whisper_input.run(listener, model=Model())
+        finals = []
+        while not listener.events.empty():
+            kind, value = listener.events.get()
+            if kind == "final":
+                finals.append(value)
+        self.assertEqual(finals, ["No."])
+        self.assertEqual(len(runs), 1)                  # ONE Whisper run: the early guess was used
+        timing = [k for message, k in logs if message == "transcribed"]
+        self.assertTrue(timing[0]["early_guess"])

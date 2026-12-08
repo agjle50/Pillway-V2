@@ -140,6 +140,7 @@ SCHEMA = {
         "echo_tail_seconds": (0.8, float, (0.2, 5.0)),
         "end_of_speech_seconds": (0.8, float, (0.3, 2.0)),
         "early_guess_seconds": (0.2, float, (0.1, 1.0)),
+        "early_guess_ignore_sound_seconds": (0.15, float, (0.0, 1.0)),
         "speech_detection_sensitivity": (1.0, float, (0.3, 3.0)),
         "min_speech_seconds": (0.2, float, (0.1, 2.0)),
         "speech_noise_ratio": (2.0, float, (1.2, 6.0)),

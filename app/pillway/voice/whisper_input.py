@@ -437,8 +437,14 @@ class Segmenter:
             window = float(getattr(call, "noise_window_seconds", 6.0))
             self.percentile = int(getattr(call, "noise_percentile", 10))
             self.quiet_ratio = float(getattr(call, "speech_end_quiet_ratio", 0.8))
+            ignore = float(getattr(call, "early_guess_ignore_sound_seconds", 0.15))
         except Exception:
             self.noise_ratio, self.min_level, window, self.percentile, self.quiet_ratio = 2.0, 0.015, 6.0, 10, 0.8
+            ignore = 0.15
+        # a faint sound this short after the words (a breath, a click) doesn't make the early guess
+        # out of date (0 = any sound does, as before)
+        self.max_bump = max(0, round(ignore * RATE / BLOCK))
+        self.bump = 0           # blocks of faint sound (not quiet, not speech) since they went quiet
         # the room's own loudness = the quietest moments of the last few seconds (always kept up to
         # date, even while someone talks, so a noisy room can never leave it "listening" forever)
         self.levels = deque(maxlen=max(10, round(window * RATE / BLOCK)))
@@ -463,7 +469,7 @@ class Segmenter:
         if not self.speaking:
             self.history = (self.history + [raw])[-self.pre_roll:]
             if level > threshold and len(self.levels) > 1:
-                self.speaking, self.quiet_blocks, self.loud_blocks = True, 0, 1
+                self.speaking, self.quiet_blocks, self.loud_blocks, self.bump = True, 0, 1, 0
                 self.buffer = list(self.history)
             return None
         self.buffer.append(raw)
@@ -472,8 +478,17 @@ class Segmenter:
         if level < threshold * self.quiet_ratio:
             self.quiet_blocks += 1
         else:
-            if self.quiet_blocks:
-                self.pause += 1   # talking again: any early guess from that pause is out of date
+            if level >= threshold:
+                if self.quiet_blocks or self.bump:
+                    self.pause += 1   # talking again: any early guess from that pause is out of date
+                self.bump = 0
+            elif self.quiet_blocks or self.bump:
+                # BUG FIX ("No." took 2.6 s): a breath or click after the words used to make the early
+                # guess out of date, so Whisper started over, behind the old run. A faint sound only
+                # does if it lasts longer than a moment (it could be soft words).
+                self.bump += 1
+                if self.bump == self.max_bump + 1:
+                    self.pause += 1
             self.quiet_blocks = 0
         quiet = self.quiet_blocks * BLOCK / RATE
         if self.loud_blocks >= self.min_blocks and abs(quiet - self.early_silence) < BLOCK / RATE / 2:
@@ -482,7 +497,7 @@ class Segmenter:
         if quiet >= self.end_silence - 1e-9 or too_long:
             audio, self.buffer, self.history = b"".join(self.buffer), [], []
             spoken = self.loud_blocks
-            self.speaking, self.quiet_blocks, self.loud_blocks = False, 0, 0
+            self.speaking, self.quiet_blocks, self.loud_blocks, self.bump = False, 0, 0, 0
             return audio if spoken >= self.min_blocks else None   # ignore clicks and coughs
         return None
 
@@ -502,6 +517,7 @@ class Segmenter:
     def reset(self):
         self.early_ready = False
         self.pause += 1
+        self.bump = 0
         self.speaking, self.quiet_blocks, self.loud_blocks, self.buffer, self.history = False, 0, 0, [], []
 
 
@@ -668,7 +684,10 @@ def run(listener, model=None):
                     early["want"] = segmenter.pause
                 if early.get("want") is not None:
                     old = early.get("job")
-                    if old is not None and early.get("pause") != early["want"] and old.cancel():
+                    if old is not None and early.get("pause") == early["want"]:
+                        early["want"] = None                 # this pause already has its guess (still valid)
+                        old = None
+                    elif old is not None and early.get("pause") != early["want"] and old.cancel():
                         old = None                           # an older guess still waiting: drop it
                     if early["want"] != segmenter.pause or not segmenter.speaking:
                         early["want"] = None                 # they talked again (or it ended): too late
@@ -681,6 +700,10 @@ def run(listener, model=None):
                     job = early["job"] if early["pause"] == pause_before else None
                     if early["job"] is not None and job is None:
                         early["job"].cancel()                 # out of date: don't let it hold the CPU
+                    if job is None:
+                        from .. import debug_log
+                        debug_log.log("speech", "early guess not used", why="they spoke again after it"
+                                      if early["job"] is not None else "Whisper was still busy (or no pause)")
                     early["used"] = job
                     early.update(pause=None, job=None)
                     sentences.put((finished, job))           # (already counted as pending above)
