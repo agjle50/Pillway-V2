@@ -886,7 +886,10 @@ class ConversationService:
             # BUG FIX: "Okay." / "wait, what?" / a question back used to be saved as the answer, and the
             # question was then never asked again. Not when it isn't an answer, nor when the AI is
             # asking the same question again (it knows it's still open).
-            if (last and last in known and last not in convo["answers"] and last not in reported
+            # Only while the questions are under way: during "ready" Sarah is just asking if now is a
+            # good time, so a "Hey." must not be saved as the answer to the question left open last time.
+            if (last and convo["stage"] in ("questions", "wrap_up") and last in known and last not in convo["answers"]
+                    and last not in reported
                     and not talk.get("small_talk") and not talk.get("medication_question")
                     and talk.get("asking") != last and not parse.is_non_answer(heard)):
                 talk.setdefault("answered", []).append({"id": last, "value": heard.strip()})
