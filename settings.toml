@@ -120,6 +120,19 @@ retry_pause_seconds = 0.6
 call_timeout_seconds = 10
 # The care plan is written once, after the check-in, so it may take longer.
 care_plan_timeout_seconds = 60
+# SPEED: keep the internet connection to the AI service open between requests, so each reply skips
+# the "handshake" a fresh connection needs (often 0.2-0.6 s). false = a new connection every time.
+# (Behind a network proxy the app always uses a new connection, as before.)
+reuse_connections = true
+# A connection unused for longer than this is opened again rather than reused (servers close idle ones).
+keep_connections_seconds = 50.0
+# During a call, open this many connections AHEAD of time (when the call starts and the moment the
+# patient starts talking), so Sarah's reply, the safety check and her voice all start instantly. 0 = off.
+warm_connections = 3
+# SPEED: in calls, the AI sends Sarah's reply bit by bit, and her voice starts getting ready on her
+# FIRST sentence while the AI is still writing the rest (she still only speaks after the safety checks).
+# false = wait for the whole reply first.
+stream_call_replies = true
 # When a model "thinks" (thinking_level), this many extra tokens are allowed for its thinking.
 thinking_extra_tokens = 6000
 
