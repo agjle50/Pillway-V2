@@ -207,6 +207,8 @@ def _switch_note(record, session):
     if not session or not session.get("continues"):
         return None
     before = next((s for s in record.get("sessions", []) if s.get("id") == session["continues"]), {})
+    if before.get("kind", "CHAT") == session.get("kind", "CHAT"):
+        return None              # back in the same place (chat -> chat): no move to tell the AI about
     now_on = "a phone call" if session.get("kind") == "CALL" else "the chat"
     was_on = "a phone call" if before.get("kind") == "CALL" else "the chat"
     return (f"This conversation started in {was_on} and the patient moved to {now_on}. It is the SAME "

@@ -199,6 +199,31 @@ class ChatCallSwitchTests(unittest.TestCase):
         self.assertEqual(len(said), 1)
         self.assertNotIn("?", said[0])                            # the question is right above it
 
+    def test_reopening_the_chat_again_and_again_adds_nothing(self):
+        """BUG FIX: every time the chat was opened again, Sarah said "Picking up right here in the chat,
+        no rush." again: going chat -> chat counted as a switch (and her own line kept it going)."""
+        self.chat_until_protein_question()
+        call = self.service.start_session("maria", "CALL")
+        self.service.end_session("maria", call)
+        for _ in range(4):
+            chat = self.service.start_session("maria", "CHAT")
+            self.service.end_session("maria", chat)
+        record = self.service.store.load("maria")
+        picking_up = [m for m in record["messages"] if m.get("kind") == "switch" and m["channel"] == "chat"]
+        self.assertEqual(len(picking_up), 1)                     # once, after the call only
+        self.assertEqual(record["messages"][-1]["id"], picking_up[0]["id"])
+        # ...and nothing else piled up after it
+
+    def test_reopening_the_chat_without_a_call_adds_nothing(self):
+        self.chat_until_protein_question()
+        count = len(self.service.store.load("maria")["messages"])
+        for _ in range(3):
+            chat = self.service.start_session("maria", "CHAT")
+            self.service.end_session("maria", chat)
+        record = self.service.store.load("maria")
+        self.assertEqual(len(record["messages"]), count)
+        self.assertFalse([m for m in record["messages"] if m.get("kind") == "switch"])
+
     def test_the_ai_sees_the_whole_conversation_and_knows_about_the_switch(self):
         from pillway.ai.brain import patient_context
         self.chat_until_protein_question()
