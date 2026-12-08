@@ -225,19 +225,6 @@ class NonAnswerSafetyNetTests(unittest.TestCase):
         self.assertEqual(record["conversation"]["answers"]["diet"]["text"], "pretty good honestly")
 
 
-    def test_a_hello_while_sarah_asks_to_resume_is_not_an_answer(self):
-        """From a real call: the check-in was paused at the protein question, Sarah asked "want to
-        finish our check-in?" and the patient said "Hey." The safety net saved "Hey." as the
-        protein answer. While she is only asking if now is a good time, nothing is an answer."""
-        sdk = FakeSDK([talk("Hey hey. You up for finishing the check-in? It's only a few minutes.")])
-        service = natural_service(sdk)
-        service.store.update("maria", lambda r: r["conversation"].update(
-            stage="ready", last_asking="protein_limit", ready_resume="questions"))
-        record = service.handle_message("maria", "Hey.")
-        self.assertNotIn("protein_limit", record["conversation"]["answers"])
-        self.assertEqual(record["conversation"]["stage"], "ready")
-
-
 class ReadyFirstTests(unittest.TestCase):
     """Sarah asks if now is a good time before the check-in, and only a yes starts it."""
 

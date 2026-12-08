@@ -125,10 +125,6 @@ def _plan_ready(record, text, plan, lang):
         plan.update(stage_after="ready", ai_role=None, advice_key="check_in_later")
         return plan
     resume = convo.pop("ready_resume", None)
-    if resume is None and (detect_changes(text, record) or side_effect_matches(text, record["medications"])):
-        # BUG FIX: "I've been dizzy and my doctor started me on a new pill" in answer to "is now a good
-        # time?" was taken as a plain yes and the news was lost. It IS their answer to "anything new?".
-        return _plan_changes(record, text, plan, lang)
     intro = load("questions")["intro"]
     if resume in ("questions", "wrap_up"):
         questions = question_list(record)

@@ -134,35 +134,3 @@ def _as_list(value):
 
 def parse(text, schema_name):
     return validate(extract_json(text), schema_name)
-
-
-_REPLY_START = re.compile(r'^\s*(?:```(?:json)?\s*)?\{\s*"reply"\s*:\s*"')
-
-
-def partial_reply(raw):
-    """Sarah's reply so far, from an answer that is still arriving (streamed):
-        '{"reply": "Hey Maria! How\\'s the fo'  ->  "Hey Maria! How's the fo"
-    Only when "reply" is the FIRST field (as the instructions ask). None if it isn't (yet).
-    Never trusted on its own: the whole answer is still checked when it has arrived."""
-    match = _REPLY_START.match(raw or "")
-    if not match:
-        return None
-    start = end = match.end()
-    while end < len(raw):
-        char = raw[end]
-        if char == "\\":
-            size = 6 if raw[end + 1:end + 2] == "u" else 2
-            if end + size > len(raw):
-                break                       # half an escape (\ or \u00) so far: wait for the rest
-            end += size
-            continue
-        if char == '"':
-            break                           # the reply is complete
-        end += 1
-    try:
-        text = json.loads('"' + raw[start:end] + '"', strict=False)
-    except ValueError:
-        return None
-    if text and "\ud800" <= text[-1] <= "\udbff":
-        text = text[:-1]                    # half of an emoji so far: wait for the other half
-    return text

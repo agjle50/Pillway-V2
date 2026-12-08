@@ -20,12 +20,9 @@ What the DeepSeek docs say, and how we follow it (plain words):
     (429 -> short pause, then backup lines).
 """
 
-import functools
 import json
 import re
 import ssl
-import time
-import http.client
 import urllib.error
 import urllib.request
 from types import SimpleNamespace
@@ -46,10 +43,8 @@ ERRORS = {
 }
 
 
-@functools.lru_cache(maxsize=1)
 def _ssl_context():
     """Use certifi's certificates when available (python.org Python on Mac often lacks them).
-    Made once and kept (loading the certificate file on every request cost time).
 
     If SSL_CERT_FILE is set (company networks, proxies), Python's normal lookup honours it instead.
     """
@@ -122,44 +117,6 @@ def read_reply(data):
     return text   # may be "" (blank JSON reply, see the docs): the parser treats that as a bad reply
 
 
-class StreamingRefused(Exception):
-    """The service answered a streamed request in a way we can't read as a stream."""
-
-
-def read_stream_lines(lines, deadline, on_partial):
-    """Read a streamed reply (server-sent events, as in the DeepSeek/OpenAI docs):
-        data: {"choices":[{"delta":{"content":"Hel"},"finish_reason":null}]}
-        data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}
-        data: [DONE]
-    Other lines (blank lines, ": keep-alive" notes) are skipped. Returns (text, finish_reason)."""
-    pieces, reason = [], None
-    for raw in lines:
-        if time.monotonic() > deadline:
-            raise TimeoutError("the streamed reply took too long")
-        line = raw.decode("utf-8", "replace").strip() if isinstance(raw, bytes) else raw.strip()
-        if not line.startswith("data:"):
-            continue
-        data = line[5:].strip()
-        if data == "[DONE]":
-            break
-        try:
-            event = json.loads(data)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(event.get("error"), dict):
-            raise RuntimeError(f"AI service error: {str(event['error'].get('message', ''))[:160]}")
-        choice = (event.get("choices") or [{}])[0]
-        piece = (choice.get("delta") or {}).get("content") or ""
-        reason = choice.get("finish_reason") or reason
-        if piece:
-            pieces.append(piece)
-            try:
-                on_partial("".join(pieces))
-            except Exception:
-                pass            # the voice getting ready early must never break the reply itself
-    return "".join(pieces), reason
-
-
 class DeepSeekClient:
     """Drop-in for the old Gemini SDK object: client.models.generate_content(model, contents, config).
 
@@ -167,11 +124,8 @@ class DeepSeekClient:
     OpenRouter, Together, a local Ollama or LM Studio...): give its base_url. DeepSeek is the default.
     """
 
-    def __init__(self, api_key, timeout_seconds=20, base_url=BASE_URL, deepseek_thinking=True, json_mode=True,
-                 reuse_connections=False, stream=False):
+    def __init__(self, api_key, timeout_seconds=20, base_url=BASE_URL, deepseek_thinking=True, json_mode=True):
         self._key = api_key
-        self.reuse_connections = reuse_connections      # keep connections open (ai/connections.py)
-        self.can_stream = stream                        # replies may be streamed (calls only ask for it)
         self.timeout = timeout_seconds
         self.base_url = clean_base_url(base_url)
         self.deepseek_thinking = deepseek_thinking
@@ -189,20 +143,6 @@ class DeepSeekClient:
             body["temperature"] = config["temperature"]   # ignored by DeepSeek while it "thinks" (docs)
         if not self.deepseek_thinking and REASONING_MODEL.search(model):
             body = for_reasoning_model(body)
-        on_partial = config.get("on_partial")
-        if on_partial and self.can_stream:
-            # Streamed: the reply arrives bit by bit and on_partial(text so far) is told each time,
-            # so Sarah's voice can start on her first sentence while the AI is still writing.
-            body["stream"] = True
-            try:
-                return SimpleNamespace(text=self.post_streamed(body, timeout, on_partial))
-            except StreamingRefused:
-                body["stream"] = False         # this service can't stream: ask the normal way
-            except RuntimeError as error:
-                low = str(error).lower()
-                if self.deepseek_thinking or not ("max_tokens" in low or "temperature" in low):
-                    raise
-                body["stream"] = False         # the normal way below knows how to ask again
         try:
             return SimpleNamespace(text=read_reply(self.post(body, timeout)))
         except RuntimeError as error:
@@ -214,90 +154,23 @@ class DeepSeekClient:
                 raise
             return SimpleNamespace(text=read_reply(self.post(for_reasoning_model(body), timeout)))
 
-    def _headers(self, accept="application/json"):
-        return {"Content-Type": "application/json", "Accept": accept,
-                **({"Authorization": f"Bearer {self._key}"} if self._key else {})}
-
-    def _pooled(self):
-        from . import connections
-        return self.reuse_connections and connections.usable(self.base_url + ENDPOINT)
-
-    def _http_error(self, code, raw):
-        detail = ""
-        try:
-            problem = json.loads(raw.decode("utf-8", "replace")).get("error", "")
-            detail = problem.get("message", "") if isinstance(problem, dict) else str(problem)
-        except Exception:
-            pass
-        meaning = ERRORS.get(code, "unexpected error")
-        return RuntimeError(f"{code} {meaning}" + (f": {detail[:160]}" if detail else ""))
-
     def post(self, body, timeout):
-        if self._pooled():
-            from . import connections
-            try:
-                with connections.post(self.base_url + ENDPOINT, json.dumps(body).encode("utf-8"),
-                                      self._headers(), timeout) as response:
-                    raw, status = response.read(), response.status    # read whole: connection kept
-            except (OSError, http.client.HTTPException) as error:
-                raise ConnectionError(f"couldn't reach the AI service at {self.base_url} "
-                                      f"({type(error).__name__}: {error})") from None
-            if status >= 400:
-                raise self._http_error(status, raw)
-            return json.loads(raw.decode("utf-8"))
-        return self._post_urllib(body, timeout)
-
-    def post_streamed(self, body, timeout, on_partial):
-        """Send a streamed request; returns the whole reply text. on_partial(text so far) is called
-        as it grows. Raises StreamingRefused if the service answered without streaming."""
-        url = self.base_url + ENDPOINT
-        data = json.dumps(body).encode("utf-8")
-        deadline = time.monotonic() + timeout       # the whole reply, not just each piece, must fit
-        try:
-            if self._pooled():
-                from . import connections
-                with connections.post(url, data, self._headers("text/event-stream"), timeout) as response:
-                    if response.status < 400:
-                        return self._read_stream(response, response.getheader("Content-Type", ""), deadline,
-                                                 on_partial)
-                    raw, status = response.read(), response.status       # read whole: connection kept
-                raise self._http_error(status, raw)
-            request = urllib.request.Request(url, data=data, method="POST", headers=self._headers("text/event-stream"))
-            with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as response:
-                return self._read_stream(response, response.headers.get("Content-Type", ""), deadline, on_partial)
-        except urllib.error.HTTPError as error:
-            raise self._http_error(error.code, error.read()) from None
-        except (StreamingRefused, RuntimeError, ValueError):
-            raise
-        except (OSError, http.client.HTTPException) as error:
-            raise ConnectionError(f"couldn't reach the AI service at {self.base_url} "
-                                  f"({type(error).__name__}: {error})") from None
-
-    @staticmethod
-    def _read_stream(response, content_type, deadline, on_partial):
-        if "event-stream" not in content_type.lower():
-            # the service ignored "stream": it sent one normal answer (it is read and used as is)
-            raw = response.read()
-            try:
-                return read_reply(json.loads(raw.decode("utf-8")))
-            except json.JSONDecodeError:
-                raise StreamingRefused() from None
-        text, reason = read_stream_lines(iter(response.readline, b""), deadline, on_partial)
-        response.read()        # read to the very end, so the connection can be used again
-        if reason == "length":
-            raise ValueError("the reply was cut off (max_tokens too small)")
-        if reason in ("content_filter", "insufficient_system_resource"):
-            raise ValueError(f"DeepSeek stopped early ({reason})")
-        return text.strip()
-
-    def _post_urllib(self, body, timeout):
-        request = urllib.request.Request(self.base_url + ENDPOINT, data=json.dumps(body).encode("utf-8"),
-                                         method="POST", headers=self._headers())
+        request = urllib.request.Request(
+            self.base_url + ENDPOINT, data=json.dumps(body).encode("utf-8"), method="POST",
+            headers={"Content-Type": "application/json", "Accept": "application/json",
+                     **({"Authorization": f"Bearer {self._key}"} if self._key else {})})
         try:
             with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
-            raise self._http_error(error.code, error.read()) from None
+            detail = ""
+            try:
+                problem = json.loads(error.read().decode("utf-8", "replace")).get("error", "")
+                detail = problem.get("message", "") if isinstance(problem, dict) else str(problem)
+            except Exception:
+                pass
+            meaning = ERRORS.get(error.code, "unexpected error")
+            raise RuntimeError(f"{error.code} {meaning}" + (f": {detail[:160]}" if detail else "")) from None
         except urllib.error.URLError as error:
             raise ConnectionError(f"couldn't reach the AI service at {self.base_url} ({error.reason})") from None
 
