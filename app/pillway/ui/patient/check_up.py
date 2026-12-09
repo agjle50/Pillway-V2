@@ -5,6 +5,8 @@ Called by: ui/patient/dashboard.py.
 
 import time
 
+from config import get_settings
+
 from ..theme import (
     BORDER,
     INK,
@@ -21,6 +23,8 @@ class CheckUpMixin:
         y += self.S(48)
         bars = [("Call", "phone", self.t("checkup.call_sub"), self.t("checkup.call")),
                 ("Chat", "chat", self.t("checkup.chat_sub"), self.t("checkup.chat"))]
+        if not get_settings().call.call_enabled:      # [call] call_enabled = false: chat only
+            bars = bars[1:]
         bh = self.S(104)
         for i, (title, icon, sub, label) in enumerate(bars):
             off = (1 - self.anim) * self.S(70) * (i + 1)
@@ -40,6 +44,8 @@ class CheckUpMixin:
                       self.status, 14, TEXT_MUTED, anchor="center")
 
     def checkup_choice(self, kind):
+        if kind == "Call" and not get_settings().call.call_enabled:
+            kind = "Chat"                             # calls are switched off: open the chat instead
         if kind == "Chat":
             self.open_profile_chat()
             return

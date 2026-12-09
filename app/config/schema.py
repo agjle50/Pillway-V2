@@ -133,7 +133,6 @@ SCHEMA = {
         "silence_notice_seconds": (8.0, float, (2.0, 60.0)),
         "caption_word_gap": (0.3, float, (0.1, 1.5)),
         "microphone_device": ("", str, None),
-        "listening_mode": ("continuous", str, ["hold_to_talk", "continuous"]),
         "voice_meter_sensitivity": (1.0, float, (0.1, 5.0)),
         "sarah_voice": ("", str, None),
         "sarah_speech_rate": (165, int, (80, 300)),
@@ -226,7 +225,6 @@ SCHEMA = {
     "demo": {
         "seed_patients_file": ("data/seed_patients.json", str, None),
         "visible_patients": (["maria"], list, None),
-        "fake_watch_data": (True, bool, None),
         "plans_per_month": (100, int, (1, 100000)),
         "follow_ups_per_plan": (6, int, (1, 50)),
         "minutes_per_follow_up_low": (10, int, (1, 120)),

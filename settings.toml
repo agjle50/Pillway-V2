@@ -259,6 +259,7 @@ french_strings_file = "data/french_strings.json"
 #  [call]  Check up -> Call (talk to Sarah by voice).
 # -----------------------------------------------------------------------------
 [call]
+# false = no voice calls: the Call option is hidden and the patient talks to Sarah in the chat.
 call_enabled = true
 # "auto"    = the most accurate engine that works on this computer: Whisper (on-device,
 #             much better at understanding people), then Vosk, then Windows' own. Recommended.
@@ -369,8 +370,6 @@ noise_window_seconds = 6.0
 max_sentence_seconds = 20.0
 # Leave blank to use the system default, or select a device under Settings > Microphone.
 microphone_device = ""
-# "continuous" listens while the microphone is unmuted; mute to pause listening.
-listening_mode = "continuous"
 # How jumpy the green voice meter is. 1.0 = normal, 2.0 = more sensitive.
 voice_meter_sensitivity = 1.0
 
@@ -489,6 +488,8 @@ voice_retries = 1
 #  [check_ins]  Daily and weekly check-ins. Reminders are NEVER about medication.
 # -----------------------------------------------------------------------------
 [check_ins]
+# These times are shown to the pharmacist (patient > Check-ins). The app does not send reminders
+# by itself yet: that needs a phone/email service (Phase 2).
 daily_check_in_time = "19:00"
 weekly_summary_day = "Sunday"
 weekly_summary_time = "18:00"
@@ -529,6 +530,8 @@ red = "#e3432a"
 text_dark = "#2c2d46"
 text_muted = "#6a6a7c"
 border = "#dcdce1"
+# Your own logo instead of Pillway's: the full path to a PNG or GIF file. "" = the Pillway logo.
+# Tall images are shrunk to fit; best at about 40-60 px tall.
 logo_path = ""
 
 
@@ -539,8 +542,6 @@ logo_path = ""
 seed_patients_file = "data/seed_patients.json"
 # Which made-up patients appear. Add "james", "priya", "luc" to show more tiles.
 visible_patients = ["maria"]
-# Fake step and watch data on the pharmacist side (labelled "Phase 2").
-fake_watch_data = true
 # Pitch estimate: 100 plans x 6 follow-ups x 10-15 minutes = 100-150 pharmacist hours a month.
 plans_per_month = 100
 follow_ups_per_plan = 6
