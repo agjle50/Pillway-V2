@@ -1,0 +1,33 @@
+# Pillway-V2 — notes for Claude
+
+Pillway is a Tkinter care-assistant app (hackathon project). "Sarah" is the chat and voice-call
+assistant for diabetes / blood-pressure patients. Run it with `python ./Pillway.py`.
+Code lives in `app/` (`app/pillway/...`), tests in `app/tests/` (`cd app && python -m pytest -q tests`).
+
+## How the owner wants to work
+- We are newbies: explain complex things in plain words, but keep the details.
+- Act like a top-level engineer: plan, research, verify every step, write a failing test first,
+  make sure nothing breaks. Show the steps.
+- Every new feature or tunable number goes in `settings.toml` (and `app/config/schema.py`).
+- No human phrases hardcoded in code: Sarah's lines go in `data/*.json` (mostly `data/advice.json`).
+- Sarah is informal and human.
+- API keys only in `API_KEY.txt` (gitignored). Never ask for secrets in chat.
+- Only merge when the owner explicitly says "merge". No model names in commits or PRs.
+- The owner's PC is a slow Windows CPU; they paste debug logs from `python ./Pillway.py`.
+
+## Tech in one breath
+- Speech to text: faster-whisper (CPU int8; small.en final + base.en preview), own loudness
+  segmenter with an "early guess" after a short pause.
+- AI: DeepSeek chat (JSON mode). Voice: DeepSeek TTS (`app/pillway/voice/deepseek_voice.py`),
+  text cleaned for speaking in `natural_voice.speech_text`.
+- Conversation logic: `app/pillway/core/conversation_service.py` (check-in stages, symptom
+  follow-ups, chat<->call continuity). Chat UI: `app/pillway/ui/patient/chat.py`.
+
+## Recent history (Dec 2026)
+- Fixed: hello saved as an answer; "picking up right here in the chat" repeated on every reopen;
+  "where were we" on calls; instant "Sarah is responding" (now a realistic read + typing delay);
+  "it" said as "I.T."; random "how bad is it, 1 to 10?"; last words like "Take care" cut off;
+  chat wheel-scroll stopping ~20 px short of the top.
+- Reverted on purpose (PR #17 -> #18): kept-alive connections, streamed AI replies into the voice,
+  early-guess fix, and a "ready step swallows the patient's news" fix (commit f3397b5). They are
+  still in git history if the owner wants any back.
