@@ -165,6 +165,9 @@ questions_file = "data/questions.json"   # the questions Sarah asks, in order
 [pharmacist]
 # true = every AI care plan waits for a pharmacist to approve it (Pillway wants to compare both).
 pharmacist_review_required = true
+# The longest a value the AI suggests for a care plan target can be (characters). Longer ones are cut
+# at a whole word with "…" (BUG FIX: they were cut mid-phrase at 60: "2 days a week" -> "2 days").
+care_plan_value_max_chars = 120
 # Which filter the dashboard opens with: "All", "ACTIVE" or "WATCHING".
 default_filter = "All"
 # How patient tiles are sorted: "Needs attention" (flags first) or "Name".

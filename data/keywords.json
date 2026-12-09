@@ -124,6 +124,8 @@
     "_about": "regex: the patient has nothing more to add at the end of the check-in (then the care plan is drafted).",
     "regex": "that'?s (?:all|everything|it)|nothing else|no(?:pe)?,? (?:thanks|thank you)|i'?m good|c'est tout|rien d'autre"
   },
+  "how_often": {"_about": "regex: how often, in a care plan goal or target ('3 days a week', 'every day', 'daily'). Keeps the sugar-check target in step with the goal (bug 12).", "regex": "\\b(?:\\d+|one|two|three|four|five|six|seven) days?(?: (?:a|per|each|every) week)?\\b|\\bevery ?day\\b|\\bdaily\\b"},
+  "sugar_check_goal": {"_about": "regex: a care plan goal about checking blood sugar.", "regex": "\\b(?:check|test|measure)\\w*\\b.{0,40}\\b(?:sugar|glucose)\\b|\\b(?:sugar|glucose) (?:check|test|reading)"},
   "not_an_answer_value": {"_about": "regex: the AI's own summary of an 'answer' says it isn't one (e.g. 'not answered yet, talked about sleep instead'), so it is not saved and the question stays open.", "regex": "\\b(?:not (?:yet )?answered|(?:no|without) (?:\\w+ ){0,2}answer|did ?n[o']?t (?:really )?answer|has ?n[o']?t answered|unanswered|talked about .{0,60}instead|(?:pas|toujours pas) (?:encore )?répondu|n[’']a pas répondu|pas de réponse|sans réponse|a parlé d.{0,60}(?:à la place|plutôt))"},
   "severity_asked": {
     "_about": "regex: Sarah already asked how bad a symptom is (so the app doesn't ask again).",

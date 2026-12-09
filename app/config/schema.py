@@ -69,6 +69,7 @@ SCHEMA = {
         "questions_file": ("data/questions.json", str, None),
     },
     "pharmacist": {
+        "care_plan_value_max_chars": (120, int, (30, 300)),
         "pharmacist_review_required": (True, bool, None),
         "default_filter": ("All", str, ["All", "ACTIVE", "WATCHING"]),
         "default_sort": ("Needs attention", str, ["Needs attention", "Name"]),

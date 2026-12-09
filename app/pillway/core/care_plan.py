@@ -213,6 +213,26 @@ def _line(base, **extra):
     return line
 
 
+def _shorten(value, limit):
+    """Cut at a whole word, with "…" (it was cut mid-phrase at 60 characters: "2 days a week" -> "2 days")."""
+    if len(value) <= limit:
+        return value
+    return value[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
+def _same_as_goal(value, reason, goals):
+    """BUG FIX (bug 12): the AI wrote "3 days a week" in the sugar-check GOAL (which the Tasks alarm is
+    made from) and "2 days" in the sugar-check TARGET. The target now says what the goal says."""
+    from .content import keyword_pattern
+    often = keyword_pattern("how_often")
+    for goal in goals:
+        text = goal.get("en", "") if isinstance(goal, dict) else ""
+        found = often.search(text)
+        if found and keyword_pattern("sugar_check_goal").search(text) and often.search(value):
+            return often.sub(found.group(0), value, count=1), often.sub(found.group(0), reason)
+    return value, reason
+
+
 def build_draft(record, ai_plan, source):
     """A new simple draft: rules decide what's relevant, the AI's suggestions are merged in.
 
@@ -261,7 +281,10 @@ def build_draft(record, ai_plan, source):
                     ai = None
                 if ai and str(ai.get("value", "")).strip() and base["kind"] == "suggested":
                     from .text_style import humanize
-                    value, reason = humanize(str(ai["value"]).strip()[:60]), humanize(str(ai.get("reason") or reason)[:200])
+                    value = _shorten(humanize(str(ai["value"]).strip()), settings.pharmacist.care_plan_value_max_chars)
+                    reason = humanize(str(ai.get("reason") or reason)[:200])
+                    if base["id"] == "sugar_checks":
+                        value, reason = _same_as_goal(value, reason, ai_plan.get("smart_goals", []))
                     value_fr = ""
                 suggested = base["kind"] == "suggested" and bool(value)   # empty = the pharmacist sets it
                 lines.append(_line(base, value=value, value_fr=value_fr, suggested=suggested,
