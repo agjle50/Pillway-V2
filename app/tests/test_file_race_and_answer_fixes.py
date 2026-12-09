@@ -277,5 +277,69 @@ class StillAskingTests(unittest.TestCase):
         self.assertEqual(record["conversation"]["answers"]["diet"]["text"], "mostly pasta and bread")
 
 
+# ---- 5. an urgent message is only an answer to a question about the same thing -----------------
+
+class UrgentMessageAnswerTests(unittest.TestCase):
+    """From the re-run: during "has a doctor told you to limit protein?" the patient said "oh and
+    actually I have a sore on my foot that won't heal". The urgent path saved it as the protein
+    answer "yes", which tells Sarah a doctor limited protein (so no protein advice)."""
+
+    def at_question(self, question_id, demo=False):
+        from pillway.core.conversation_flow import question_list
+        if demo:
+            from pillway.core.conversation_service import ConversationService
+            use_temp_settings(demo_mode=True)
+            service = ConversationService()
+            service.accept_consent("maria")
+            service.handle_message("maria", "hi")
+        else:
+            service = natural_service(FakeSDK([]))
+        ids = [q["id"] for q in question_list(service.store.load("maria"))]
+
+        def go(record):
+            convo = record["conversation"]
+            convo.update(stage="questions", question_index=ids.index(question_id), last_asking=question_id)
+            for earlier in ids[:ids.index(question_id)]:
+                convo["answers"][earlier] = {"value": "ok", "text": "ok", "time": "2026-12-09T10:00:00-05:00"}
+        service.store.update("maria", go)
+        return service
+
+    def test_a_foot_sore_is_not_the_protein_answer(self):
+        for demo in (False, True):
+            with self.subTest(demo=demo):
+                service = self.at_question("protein_limit", demo)
+                record = service.handle_message("maria", "oh and actually I have a sore on my foot that won't heal")
+                convo = record["conversation"]
+                self.assertNotIn("protein_limit", convo["answers"])
+                self.assertFalse(any("limit protein" in r["reason"] for r in record["pharmacist_requests"]))
+                self.assertEqual(convo["stage"], "questions")
+                self.assertEqual(convo["pending_flag_followup"]["resume"]["id"], "protein_limit")   # asked again later
+                self.assertTrue(any(f["tier"] == 1 for f in record["flags"]))                      # still urgent
+
+    def test_a_foot_sore_still_answers_the_feet_question(self):
+        service = self.at_question("feet")
+        record = service.handle_message("maria", "I have a sore on my foot that won't heal")
+        self.assertIn("feet", record["conversation"]["answers"])
+
+    def test_a_dangerous_sugar_reading_still_answers_the_sugar_question(self):
+        service = self.at_question("blood_sugar")
+        record = service.handle_message("maria", "my sugar was 2.8 this morning and I felt shaky")
+        self.assertIn("blood_sugar", record["conversation"]["answers"])
+
+    def test_anything_urgent_answers_what_worries_you_most(self):
+        service = self.at_question("concerns")
+        record = service.handle_message("maria", "I have a sore on my foot that won't heal")
+        self.assertIn("concerns", record["conversation"]["answers"])
+
+    def test_every_question_lists_what_urgent_topics_answer_it(self):
+        from pillway.core.content import load
+        from pillway.core.safety_rules import load_buzzwords
+        topics = {rule["topic"] for tier in ("tier1", "tier2") for rule in load_buzzwords()[tier]}
+        kinds = {"blood sugar", "blood pressure"}
+        for question in load("questions")["questions"]:
+            for topic in question.get("answered_by_alerts", []):
+                self.assertIn(topic, topics | kinds | {"*"}, f"{question['id']}: unknown topic {topic!r}")
+
+
 if __name__ == "__main__":
     unittest.main()

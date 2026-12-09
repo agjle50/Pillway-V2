@@ -662,7 +662,7 @@ class ConversationService:
                 resume = convo.pop("symptom_resume")
                 convo.pop("symptom_result", None)
             elif convo["stage"] in ("questions", "changes", "changes_detail", "wrap_up") and not previous:
-                plan = plan_turn(record, text)
+                plan = plan_turn(record, text, alert=layer1)   # an answer only if it's about the open question
                 self._remember_answer(record, plan, text)
                 self._apply_summary_updates(record, plan)
                 convo["stage"] = plan["stage_after"]

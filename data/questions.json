@@ -1,5 +1,5 @@
 {
-  "_about": "The questions Sarah asks, ONE at a time, in this order. Edit wording freely. 'fr' text is machine-written Canadian French: needs review by a French speaker. 'skip_if' hides a question for some patients (e.g. smoking question only for smokers). The protein question is always asked BEFORE any protein advice (that rule is in code: app/pillway/core/conversation_flow.py).",
+  "_about": "The questions Sarah asks, ONE at a time, in this order. Edit wording freely. 'fr' text is machine-written Canadian French: needs review by a French speaker. 'skip_if' hides a question for some patients (e.g. smoking question only for smokers). The protein question is always asked BEFORE any protein advice (that rule is in code: app/pillway/core/conversation_flow.py). 'answered_by_alerts': when the patient reports something URGENT while this question is open, it only counts as the answer if it is one of these word-list topics or reading kinds ('*' = anything); otherwise the answer stays open and Sarah asks again after the urgent part.",
   "intro": {
     "summary_en": "From your questionnaire, it looks like you're managing {conditions}. Your last blood pressure reading was {last_bp}, {smoking_text}, and you're taking {medications}.",
     "summary_fr": "D'après votre questionnaire, vous gérez {conditions}. Votre dernière mesure de tension artérielle était de {last_bp}, {smoking_text}, et vous prenez {medications}.",
@@ -81,6 +81,7 @@
     },
     {
       "id": "feet",
+      "answered_by_alerts": ["foot wound or sore", "numb feet", "tingling or numbness", "slow healing", "foot pain", "skin infection"],
       "topic": "feet",
       "care_plan_section": "exercise",
       "en": "Have you had a look at your feet lately? Like any little cuts, sores or blisters, or spots that feel numb or tingly.",
@@ -101,6 +102,7 @@
     },
     {
       "id": "blood_sugar",
+      "answered_by_alerts": ["blood sugar", "possible low blood sugar"],
       "topic": "blood sugar",
       "care_plan_section": "a1c",
       "en": "What was your last blood sugar reading? Please tell me the number, the time, and whether it was before or after a meal.",
@@ -119,6 +121,7 @@
     },
     {
       "id": "blood_pressure",
+      "answered_by_alerts": ["blood pressure"],
       "topic": "blood pressure",
       "care_plan_section": "blood_pressure",
       "en": "If you checked your blood pressure this week, what were the two numbers and the time?",
@@ -134,6 +137,7 @@
     },
     {
       "id": "eyes",
+      "answered_by_alerts": ["vision changes"],
       "topic": "eye health",
       "care_plan_section": "pharmacist_identified_goals",
       "source": "https://www.diabetes.ca/living-with-diabetes/managing-complications/eye-damage-diabetic-retinopathy",
@@ -234,6 +238,7 @@
     },
     {
       "id": "low_sugar",
+      "answered_by_alerts": ["blood sugar", "possible low blood sugar", "confusion", "drowsiness or fainting", "feeling foggy, confused, drowsy or breathless"],
       "topic": "low blood sugar",
       "care_plan_section": "a1c",
       "source": "https://www.diabetes.ca/living-with-diabetes/blood-sugar-management/hypoglycemia",
@@ -294,6 +299,7 @@
     },
     {
       "id": "concerns",
+      "answered_by_alerts": ["*"],
       "topic": "main concerns",
       "care_plan_section": "goals",
       "en": "What worries you most about your health right now?",

@@ -87,8 +87,23 @@ def empty_plan(stage):
             "handoff": None, "generate_care_plan": False, "ai_role": "advice", "answer_value": None}
 
 
-def plan_turn(record, text):
-    """Decide what Sarah does with this patient message. Returns a plan dict (see empty_plan)."""
+def alert_answers_question(question_id, alert):
+    """Does this urgent message answer the open check-in question? Only if it is about the same thing
+    (data/questions.json "answered_by_alerts": word-list topics or reading kinds, "*" = anything).
+    BUG FIX: "I have a sore on my foot that won't heal" during "has a doctor told you to limit
+    protein?" was saved as the protein answer "yes" (so Sarah held back protein advice)."""
+    question = next((q for q in load("questions")["questions"] if q["id"] == question_id), {})
+    allowed = set(question.get("answered_by_alerts", []))
+    if "*" in allowed:
+        return True
+    found = {m.topic for m in alert.matches if not m.negated and m.tier in (1, 2)}
+    found |= {r["kind"] for r in alert.readings if r.get("tier")}
+    return bool(found & allowed)
+
+
+def plan_turn(record, text, alert=None):
+    """Decide what Sarah does with this patient message. Returns a plan dict (see empty_plan).
+    alert: the word-list result of an URGENT message (only the urgent path passes it)."""
     convo, lang = record["conversation"], record["language"]
     stage = convo["stage"]
     plan = empty_plan(stage)
@@ -105,7 +120,7 @@ def plan_turn(record, text):
     if stage in ("changes", "changes_detail"):
         return _plan_changes(record, text, plan, lang)
     if stage == "questions":
-        return _plan_question_answer(record, text, plan, lang)
+        return _plan_question_answer(record, text, plan, lang, alert)
     if stage == "wrap_up":
         if parse.yes_no_unsure(text) == "no":
             plan.update(stage_after="done", generate_care_plan=True, ai_role=None, advice_key="writing_care_plan")
@@ -167,12 +182,16 @@ def _plan_changes(record, text, plan, lang):
     return plan
 
 
-def _plan_question_answer(record, text, plan, lang):
+def _plan_question_answer(record, text, plan, lang, alert=None):
     convo = record["conversation"]
     index = convo["question_index"]
     current = question_payload(record, index, lang)
     if current is None:
         plan.update(stage_after="wrap_up", next_question=_wrap_up_payload(lang))
+        return plan
+    if alert is not None and not alert_answers_question(current["id"], alert):
+        # urgent, but about something else: no answer saved; the same question comes back afterwards
+        plan["next_question"] = current
         return plan
     if parse.is_non_answer(text, question_back=False):   # (a real question is handled below)
         # "okay?", "wait, what?": not an answer. Ask the same question again (never skip it)
