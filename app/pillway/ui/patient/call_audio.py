@@ -238,7 +238,10 @@ class CallAudioMixin:
         transcribe = not self.speech_recognition_disabled()
         self.call_state = {"started": time.monotonic(), "level": 0.0, "muted": False,
                            "heard": [], "spoken": set(),
-                           "speaker_enabled": get_settings().patient.read_aloud,
+                           # BUG FIX: this used [patient] read_aloud (the chat's "Read aloud" button), so
+                           # turning that off made every call silent. A call starts with Sarah's voice on;
+                           # the patient can still tap Speaker off.
+                           "speaker_enabled": True,
                            "speech_disabled": not transcribe,
                            "meter_available": meter_available, "mic_missing": not meter_available,
                            "status": (

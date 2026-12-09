@@ -250,8 +250,10 @@ class ChatMixin:
             self.draw_icon_on(canvas, icon, x1 + pad + self.S(18), bottom + self.S(17), self.S(18), strong)
             bottom += self.S(46)
         if not mine:
-            right = self.btn(canvas, x1 + pad, bottom, self.t("chat.read_aloud"),
-                             lambda text=text: self.read_aloud(text), "white", size=14, height=self.S(40))
+            right = x1 + pad - self.S(10)
+            if get_settings().patient.read_aloud:     # [patient] read_aloud: show this button or not
+                right = self.btn(canvas, x1 + pad, bottom, self.t("chat.read_aloud"),
+                                 lambda text=text: self.read_aloud(text), "white", size=14, height=self.S(40))
             self.btn(canvas, right + self.S(10), bottom, self.t("chat.copy"),
                      lambda text=text: self.copy_chat_message(text), "white", size=14, height=self.S(40))
             bottom += self.S(52)

@@ -10,6 +10,7 @@ The rules that protect patients live here:
 Every decision is written to the audit log.
 """
 
+import re
 from datetime import datetime, timedelta
 
 from ..storage import audit_log
@@ -59,8 +60,29 @@ def _reason(layer1, layer2, ai_status, final):
     return ("; ".join(parts) or "Flagged by safety rules") + note
 
 
+def what_sarah_asked(record, flag):
+    """The questions Sarah really asked in her reply right after the flagged message ("" if she asked
+    none, or hasn't replied yet). BUG FIX: the card showed the word list's whole set of suggested
+    questions as "Sarah asked", but she asks only one, like a person would (reply_builder)."""
+    messages = record.get("messages", [])
+    ids = [m.get("id") for m in messages]
+    if flag.get("message_id") not in ids:
+        return ""
+    for message in messages[ids.index(flag["message_id"]) + 1:]:
+        if message.get("role") == "patient":
+            return ""
+        if message.get("role") == "sarah":
+            return " ".join(q.strip() for q in re.findall(r"[^.!?\n]*\?", message.get("text", "")))
+    return ""
+
+
 def _primary_topic(layer1, layer2):
     live = sorted((m for m in layer1.matches if not m.negated and m.tier in (1, 2)), key=lambda m: m.tier)
+    ai_topic = (layer2 or {}).get("topic") if (layer2 or {}).get("is_concern") else ""
+    if live and ai_topic and (layer2.get("tier") or 9) < live[0].tier:
+        # BUG FIX: the AI found something MORE serious than the word list did ("droopy face + weak arm":
+        # word list "tiredness or weakness", AI "signs of stroke"). Name the card after the serious one.
+        return ai_topic
     if live:
         return live[0].topic
     if any(r.get("tier") for r in layer1.readings):

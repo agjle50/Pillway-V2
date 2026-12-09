@@ -226,7 +226,8 @@ smooth_scrolling = true
 [patient]
 # Starting language: "en" (English) or "fr" (French). There is always a toggle on screen.
 default_language = "en"
-# Show the "Read aloud" button on Sarah's messages.
+# Show the "Read aloud" button on Sarah's chat messages. (Voice calls are not affected:
+# a call always starts with Sarah's voice on, and the patient can tap Speaker off.)
 read_aloud = true
 # The most tasks on the patient's daily task list.
 max_daily_tasks = 6
