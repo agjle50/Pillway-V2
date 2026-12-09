@@ -31,7 +31,7 @@ class CheckInsMixin:
                 ("Topic this week", check_ins.topic_for(record)["en"], INK),
                 ("Daily reminder time", times.daily_check_in_time, TEXT_DARK),
                 ("Quiet hours", f"no reminders from {times.quiet_hours_start} to {times.quiet_hours_end}", TEXT_DARK),
-                ("Weekly summary sent", f"{times.weekly_summary_day} at {times.weekly_summary_time}", TEXT_DARK),
+                ("Weekly summary day", f"{times.weekly_summary_day} at {times.weekly_summary_time}", TEXT_DARK),
                 ("Reminders allowed by patient", "yes" if record["reminders_consent"]["accepted"] else "not yet (CASL)", TEXT_DARK),
                 ("Weekly summary", check_ins.weekly_summary(record, "en"), TEXT_DARK)]
         top = y
