@@ -5,6 +5,8 @@ Concerning messages turn red (urgent) or amber (watch) WITH an icon and words, n
 Every Sarah message has "Read aloud" and "Copy". "Sarah is typing…" shows while she replies.
 """
 
+import random
+import time
 import tkinter as tk
 
 from config import get_settings
@@ -28,9 +30,63 @@ def shown_quick(message, lang):
     return message.get("quick", [])
 
 
+def start_pacing(app, record):
+    """The patient just sent a message: Sarah first READS it (no dots yet), then TYPES.
+    (She used to show "Sarah is responding" the instant you pressed send, which felt robotic.)"""
+    ui = get_settings().ui
+    if not getattr(ui, "chat_realistic_pacing", True):
+        app._chat_pace = None
+        return
+    low = float(getattr(ui, "chat_read_seconds_min", 0.6))
+    high = max(low, float(getattr(ui, "chat_read_seconds_max", 1.3)))
+    now = time.monotonic()
+    app._chat_pace = {"patient": app.patient_id, "typing_at": now + random.uniform(low, high), "reveal_at": None,
+                      "known": {m["id"] for m in record["messages"]}}
+
+
+def chat_pacing(app, record, now=None):
+    """What the chat shows right now: (record with Sarah's new reply held back while she is still
+    "typing" it, whether the typing dots show, seconds until the next change or None).
+
+    Her reply appears once she has "typed" for as long as a reply that long takes (chat_typing_*),
+    counted from when the dots appeared. A slow AI adds nothing: the wait overlaps with it.
+    An URGENT reply (911, the pharmacist alerted) is never held back."""
+    busy = app.patient_id in app.service.busy
+    pace = getattr(app, "_chat_pace", None)
+    if not pace or pace["patient"] != app.patient_id:
+        return record, busy, None
+    now = time.monotonic() if now is None else now
+    new = [m for m in record["messages"] if m["id"] not in pace["known"] and m["role"] == "sarah"]
+    urgent = any(m.get("about_tier") == 1 or m.get("tier") == 1 for m in new)
+    if (not busy and not new) or urgent:
+        app._chat_pace = None                  # nothing came (an error) or it's urgent: no waiting
+        return record, busy, None
+    if new and not busy and pace["reveal_at"] is None:
+        ui = get_settings().ui
+        words = sum(len(m["text"].split()) for m in new)
+        typing = words / max(0.1, float(getattr(ui, "chat_typing_words_per_second", 12.0)))
+        typing = min(float(getattr(ui, "chat_typing_max_seconds", 2.5)),
+                     max(float(getattr(ui, "chat_typing_min_seconds", 1.2)), typing))
+        pace["reveal_at"] = max(now, pace["typing_at"] + typing)
+    if pace["reveal_at"] is not None and now >= pace["reveal_at"]:
+        app._chat_pace = None
+        return record, False, None
+    hidden = {m["id"] for m in new}
+    shown = dict(record, messages=[m for m in record["messages"] if m["id"] not in hidden]) if hidden else record
+    typing_now = now >= pace["typing_at"]
+    wake = pace["typing_at"] if not typing_now else (pace["reveal_at"] or now + 0.25)
+    return shown, typing_now, max(0.03, wake - now)
+
+
 class ChatMixin:
     def draw_chat_page(self, x1, y1, x2, y2):
-        record = self.record
+        record, self._chat_typing_shown, wake = chat_pacing(self, self.record)
+        job = getattr(self, "_chat_pace_job", None)
+        if job:
+            self.after_cancel(job)
+            self._chat_pace_job = None
+        if wake is not None:          # redraw when the dots should appear / her reply should show
+            self._chat_pace_job = self.after(int(wake * 1000), self._chat_pace_tick)
         self.c.create_rectangle(x1 + 1, y1 + 1, x2 - 1, y2 - 1, fill=CHAT_BG, outline="")
         header_y = y1 + self.S(42)
         self.c.create_rectangle(x1 + self.S(10), header_y - self.S(22), x1 + self.S(52), header_y + self.S(22),
@@ -61,6 +117,11 @@ class ChatMixin:
         if quick_layout:
             self._draw_quick_replies(quick_layout, input_y - quick_h)
         self._draw_input(x1, x2, input_y, input_h)
+
+    def _chat_pace_tick(self):
+        self._chat_pace_job = None
+        if getattr(self, "chat_open", False):
+            self.render()
 
     # ---- pieces -----------------------------------------------------------------------
 
@@ -106,7 +167,7 @@ class ChatMixin:
             y += self.S(10 if same_sender else 20)
             previous = message
         typing_top = y
-        if self.patient_id in self.service.busy:
+        if getattr(self, "_chat_typing_shown", self.patient_id in self.service.busy):
             y = self._draw_typing(canvas, y)
             if not getattr(self, "_typing_was_shown", False):
                 fresh_from = typing_top if fresh_from is None else fresh_from

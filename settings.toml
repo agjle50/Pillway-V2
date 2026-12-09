@@ -202,6 +202,17 @@ shape_smoothness = 4
 # New chat messages slide up and fade in, and the chat glides down to them (instead of jumping).
 # While Sarah writes her reply, "Sarah is responding" shows with three hopping dots.
 chat_message_animation = true
+# REALISTIC CHAT: after you send, Sarah first "reads" your message (a random pause between these two
+# numbers of seconds, no dots yet), then "Sarah is responding" shows while she "types". false = the dots
+# show at once and her reply appears the moment it's ready.
+chat_realistic_pacing = true
+chat_read_seconds_min = 0.6
+chat_read_seconds_max = 1.3
+# How long she "types": her reply's words / this many words per second, but at least / at most these
+# seconds. It overlaps with the AI writing the reply, so a slow AI adds nothing. Urgent replies never wait.
+chat_typing_words_per_second = 12.0
+chat_typing_min_seconds = 1.2
+chat_typing_max_seconds = 2.5
 # Buttons rise a little under the mouse, smoothly. hover_lift_pixels = how far (0 to 8).
 hover_lift = true
 hover_lift_pixels = 2

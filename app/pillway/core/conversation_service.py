@@ -47,6 +47,24 @@ def last_question(reply):
     return " ".join(paragraphs[-1].split()) if paragraphs else ""
 
 
+def asking_part(reply):
+    """Just the question Sarah is waiting on, from her last reply, to repeat it on a call:
+    "Hey! Still here. Let's do one easy one: what's your last sugar number?" -> "Let's do one easy
+    one: what's your last sugar number?". BUG FIX: the whole paragraph was repeated, so her chat
+    greeting ("Hey! Still here.") came right after the call's own hello. Keeps the question(s) at the
+    end, plus the sentence just before them when it sets them up (not a short "Hey!" or "Okay.")."""
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", last_question(reply)) if s.strip()]
+    end = len(sentences)
+    while end and "?" not in sentences[end - 1]:
+        end -= 1                                  # (anything after the last question isn't the question)
+    start = end
+    while start and sentences[start - 1].rstrip().endswith("?"):
+        start -= 1
+    if start and len(sentences[start - 1].split()) >= 6 and not sentences[start - 1].rstrip().endswith("!"):
+        start -= 1                                # a real lead-in: "Before any protein advice, one thing."
+    return " ".join(sentences[start:end])
+
+
 def plausible_correction(said, heard_as):
     """The AI's reading of a voice message, but only if it is a CORRECTION of misheard words, never an
     expansion: "no" must stay "no", not become "No, I haven't eaten any lentils"."""
@@ -377,8 +395,8 @@ class ConversationService:
         said = [m for m in record["messages"] if m.get("session_id") == previous["session_id"]
                 and not m.get("unsaid")]
         last = said[-1] if said else None
-        waiting = last_question(last["text"]) if last and last["role"] == "sarah" else ""
-        talked = any(m["role"] == "patient" for m in said)      # nothing said yet: no "where were we"
+        waiting = asking_part(last["text"]) if last and last["role"] == "sarah" else ""
+        talked = any(m["role"] == "patient" for m in said)      # nothing said yet: no "carrying on"
         if channel == "call":
             opener = advice("switched_to_call" if talked else "switched_to_call_fresh", lang)
             text = (opener + "\n\n" + waiting) if waiting else advice("switched_to_call_open", lang)

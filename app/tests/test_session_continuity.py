@@ -184,7 +184,7 @@ class ChatCallSwitchTests(unittest.TestCase):
         call = self.service.start_session("maria", "CALL")
         said = self.said_in(call)
         self.assertEqual(len(said), 1)
-        self.assertIn("where were we", said[0])
+        self.assertIn("Carrying on from the chat", said[0])
         self.assertIn("limit protein", said[0])                 # the question she was waiting on
         self.assertNotIn("good to hear from you again", said[0])
         record = self.service.handle_message("maria", "no, never", "call")
@@ -198,6 +198,24 @@ class ChatCallSwitchTests(unittest.TestCase):
         said = self.said_in(chat)
         self.assertEqual(len(said), 1)
         self.assertNotIn("?", said[0])                            # the question is right above it
+
+    def test_the_call_hello_repeats_only_her_question_not_her_chat_greeting(self):
+        """From a real call: after "yo" in the chat, the call opened with "Hey, it's me! Okay, so where
+        were we... Hey! Still here. Let's just do one easy..." (two hellos and a "where were we")."""
+        chat = self.service.start_session("maria", "CHAT")
+        self.service.start_check_in("maria", "chat")
+        self.service.handle_message("maria", "yo", "chat")
+        question = ("Hey! Still here. Let's just do one easy one: what's the last blood sugar number you "
+                    "remember, and roughly when?")
+
+        def sarah_asks(record):
+            record["messages"][-1]["text"] = question
+        self.service.store.update("maria", sarah_asks)
+        self.service.end_session("maria", chat)
+        call = self.service.start_session("maria", "CALL")
+        said = self.said_in(call)
+        self.assertEqual(said, ["Hi, it's Sarah! Carrying on from the chat.\n\nLet's just do one easy one: what's "
+                                "the last blood sugar number you remember, and roughly when?"])
 
     def test_reopening_the_chat_again_and_again_adds_nothing(self):
         """BUG FIX: every time the chat was opened again, Sarah said "Picking up right here in the chat,
@@ -241,7 +259,7 @@ class ChatCallSwitchTests(unittest.TestCase):
         said = self.said_in(call)
         self.assertEqual(len(said), 1)
         self.assertIn("Is now a good time?", said[0])
-        self.assertNotIn("where were we", said[0])
+        self.assertNotIn("Carrying on", said[0])
 
     def test_coming_back_much_later_is_a_new_visit(self):
         from datetime import datetime, timedelta

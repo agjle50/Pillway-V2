@@ -104,7 +104,9 @@ class ChatActionsMixin:
             self.chat_entry.delete(0, tk.END)
         self.chat_draft = ""
         self.chat_focus_requested = True
-        self.service.busy.add(self.patient_id)  # show "typing" straight away
+        self.service.busy.add(self.patient_id)
+        from .chat import start_pacing
+        start_pacing(self, self.store.load(self.patient_id))   # she reads it first, then the dots show
         debug_log.log("chat", "sent to Sarah", text=debug_log.snippet(message))
         patient_id = self.patient_id
         self.run_in_background(lambda: self.service.handle_message(patient_id, message, "chat"),
