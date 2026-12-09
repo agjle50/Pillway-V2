@@ -158,6 +158,7 @@ def _get(chunk):
         return stream
 
 
+END_PADDING = 0.3    # seconds of silence after her last word (see speak())
 BYTES_PER_CHAR = BYTES_PER_SECOND / 14.5   # about how much audio one written letter becomes (a guess
                                            # used only while a piece is still arriving)
 
@@ -244,6 +245,15 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
                     from .natural_voice import Unfinished
                     unfinished = Unfinished(" ".join(rest), str(stream.error))
                 break
+        # BUG FIX ("she didn't say 'Take care'"): DeepSeek's audio ends right on the last word, and a
+        # sound card (Windows especially) can drop what's still in its buffer when the player closes.
+        # A moment of silence at the end means that if anything is dropped, it's the silence.
+        pad = int(SAMPLE_RATE * float(getattr(call, "deepseek_voice_end_padding_seconds", END_PADDING)))
+        if played_any and not unfinished and not should_stop():
+            while pad > 0 and not should_stop():        # small steps, so a stop is still instant
+                step = min(pad, SAMPLE_RATE // 20)
+                out.write(b"\x00\x00" * step)
+                pad -= step
     if on_playing:
         on_playing(False)
     if unfinished:

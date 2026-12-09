@@ -47,6 +47,38 @@ def last_question(reply):
     return " ".join(paragraphs[-1].split()) if paragraphs else ""
 
 
+SYMPTOM_FOLLOWUP_TURNS = 2   # Sarah's turns to ask "how bad is it?" herself before the app lets it go
+
+
+def symptom_followup(check, reply, lang, max_turns=SYMPTOM_FOLLOWUP_TURNS):
+    """After the patient mentions a symptom: make sure "how bad is it?" is asked at the RIGHT moment.
+
+    BUG FIX ("two Sarahs"): the canned "how bad is it from 1 to 10?" was glued onto a reply that was
+    already asking its own question. BUG FIX ("out of nowhere", log #3): after 2 turns it was glued on
+    ANYWAY, minutes after the symptom, in the middle of another topic. Now:
+    - Sarah asks it herself -> done.
+    - her reply asks nothing, soon after the symptom -> the app adds the short question (it fits).
+    - she keeps asking other things -> nothing is glued on; after `max_turns` turns it's dropped
+      quietly (the pharmacist already has the symptom).
+    """
+    if keyword_pattern("severity_asked").search(reply):
+        check["asked"] = True
+        return reply
+    turns = check.get("ai_turns", 0)
+    if turns >= max_turns:
+        check["asked"] = True
+        debug_log.log("ai", "how-bad follow-up dropped (the talk moved on)", turns=turns)
+        return reply
+    if "?" in reply:
+        check["ai_turns"] = turns + 1
+        if check["ai_turns"] >= max_turns:
+            check["asked"] = True
+            debug_log.log("ai", "how-bad follow-up dropped (the talk moved on)", turns=check["ai_turns"])
+        return reply
+    check["asked"] = True
+    return reply + "\n\n" + advice("symptom_followup_ask", lang)
+
+
 def asking_part(reply):
     """Just the question Sarah is waiting on, from her last reply, to repeat it on a call:
     "Hey! Still here. Let's do one easy one: what's your last sugar number?" -> "Let's do one easy
@@ -989,19 +1021,8 @@ class ConversationService:
             self._save_issues(record, statements, message_id)
             check = convo.get("symptom_check")
             if check and not check.get("asked"):
-                # BUG FIX: any "?" used to count, so an answer to another question was taken as "how bad"
-                # BUG FIX ("two Sarahs"): the canned "how bad is it from 1 to 10?" was glued onto an AI
-                # reply that was already asking its own question. Now ONE voice per reply: if Sarah
-                # already asked something, she asks "how bad" herself next turn (the AI is told about
-                # the symptom through checklist.symptom_follow_up). Only after 2 such turns, or when her
-                # reply asks nothing, does the app add the short question.
-                if keyword_pattern("severity_asked").search(reply):
-                    check["asked"] = True
-                elif "?" in reply and check.get("ai_turns", 0) < 2:
-                    check["ai_turns"] = check.get("ai_turns", 0) + 1
-                else:
-                    reply += "\n\n" + advice("symptom_followup_ask", lang)
-                    check["asked"] = True
+                reply = symptom_followup(check, reply, lang, getattr(
+                    get_settings().check_ins, "symptom_followup_max_turns", SYMPTOM_FOLLOWUP_TURNS))
             convo.pop("symptom_result", None)
             asking = talk.get("asking")
             if asking and not asks_about(reply, asking):

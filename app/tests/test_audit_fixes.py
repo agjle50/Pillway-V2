@@ -264,10 +264,10 @@ class OneVoiceTests(unittest.TestCase):
         self.assertEqual(statements[0]["issue"], "a foot ulcer")   # still saved for the pharmacist
 
     def test_no_canned_how_bad_question_after_sarahs_own_question(self):
-        import re
-        source = Path(__file__).resolve().parents[1] / "pillway" / "core" / "conversation_service.py"
-        text = source.read_text(encoding="utf-8")
-        self.assertRegex(text, re.compile(r'elif "\?" in reply and check\.get\("ai_turns", 0\) < 2'))
+        from pillway.core.conversation_service import symptom_followup
+        check = {}
+        reply = symptom_followup(check, "Okay. Where on your foot is it?", "en")
+        self.assertEqual(reply, "Okay. Where on your foot is it?")
 
 
 class EarlyGuessTests(unittest.TestCase):

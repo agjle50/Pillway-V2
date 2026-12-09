@@ -468,6 +468,12 @@ deepseek_voice_first_audio_seconds = 8
 # Start playing once this much audio (seconds) has arrived. Lower = she starts sooner but may
 # stutter on a slow connection; higher = smoother but a little later.
 deepseek_voice_start_buffer_seconds = 0.25
+# Seconds of silence played after Sarah's last word. Some sound cards (Windows especially) drop the
+# last bit of sound when the player closes, which cut off endings like "Take care". 0 = off.
+deepseek_voice_end_padding_seconds = 0.3
+# true = small fixes so the voice says things right: "it" is never read as "I.T.", and "1 to 10"
+# is said "one to ten" (DeepSeek's voice sometimes read it in Chinese). English only.
+voice_pronunciation_fixes = true
 
 # ---- The computer's own voice (backup) ----
 # Speed and pitch on Windows, as percentages: "105%" = 5% faster, "+4%" = slightly higher.
@@ -501,6 +507,10 @@ welcome_back_message = true
 # where you were (on a call she repeats the question she was waiting on) instead of starting over.
 # 0 = every switch is a new conversation.
 switch_continuity_minutes = 15
+# After the patient mentions a symptom (call or chat), Sarah has this many turns to ask "how bad is it?"
+# herself. If she's busy asking other things, the app lets it go instead of tacking the question on
+# later "out of nowhere" (the pharmacist still sees the symptom). 0 = only right away, or never.
+symptom_followup_max_turns = 2
 
 
 # -----------------------------------------------------------------------------

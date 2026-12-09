@@ -176,6 +176,8 @@ SCHEMA = {
         "deepseek_voice_timeout_seconds": (15.0, float, (3.0, 60.0)),
         "deepseek_voice_first_audio_seconds": (8.0, float, (1.0, 30.0)),
         "deepseek_voice_start_buffer_seconds": (0.25, float, (0.05, 2.0)),
+        "deepseek_voice_end_padding_seconds": (0.3, float, (0.0, 2.0)),
+        "voice_pronunciation_fixes": (True, bool, None),
         "computer_voice_rate": ("105%", str, None),
         "computer_voice_pitch": ("+4%", str, None),
         "voice_retries": (1, int, (0, 3)),
@@ -207,6 +209,7 @@ SCHEMA = {
         "resume_unfinished_check_in": (True, bool, None),
         "welcome_back_message": (True, bool, None),
         "switch_continuity_minutes": (15, int, (0, 1440)),
+        "symptom_followup_max_turns": (2, int, (0, 10)),
     },
     "branding": {
         "app_name": ("Pillway", str, None),
