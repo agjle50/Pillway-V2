@@ -1285,6 +1285,12 @@ class ConversationService:
         return empty / len(said) >= 0.75 and not meaningful_goal
 
     def make_care_plan(self, patient_id, channel="chat"):
+        # BUG FIX: on a call the plan is written AFTER Sarah's goodbye (the AI takes ~15 s), and its
+        # "your care plan is ready ... ask me questions here" was added to the call, so she spoke again
+        # after "Take care!". Its message always goes to the chat: seen there, never said after goodbye.
+        if channel == "call":
+            debug_log.log("careplan", "plan made after a call: its message goes to the chat, not the call")
+        channel = "chat"
         record = self.store.load(patient_id)
         if self.too_little_to_plan(record):
             debug_log.log("careplan", "too little information for a care plan: pharmacist asked to call instead")
