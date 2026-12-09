@@ -11,21 +11,38 @@ def local_timestamp():
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
-def format_chat_time(timestamp, now=None):
+def _words(lang):
+    from ..core.content import load
+    words = load("date_words")
+    return words.get(lang) or words["en"]
+
+
+def format_chat_time(timestamp, now=None, lang="en"):
+    """BUG FIX: always English ("Yesterday, 3:45 PM") even in French. Words in data/date_words.json."""
+    words = _words(lang)
     if not timestamp:
-        return "Time unavailable"
+        return words["unavailable"]
     message_time = datetime.fromisoformat(timestamp).astimezone()
     local_now = (now or datetime.now().astimezone()).astimezone()
-    clock = message_time.strftime("%I:%M %p").lstrip("0")
+    if lang == "fr":
+        clock = f"{message_time.hour} h {message_time.minute:02d}"
+    else:
+        clock = f"{message_time.hour % 12 or 12}:{message_time.minute:02d} {'AM' if message_time.hour < 12 else 'PM'}"
     if message_time.date() == local_now.date():
         return clock
     if message_time.date() == local_now.date() - timedelta(days=1):
-        return f"Yesterday, {clock}"
-    return f"{message_time.strftime('%b %d')}, {clock}"
+        return f"{words['yesterday']}, {clock}"
+    month = words["months_short"][message_time.month - 1]
+    day = f"{message_time.day} {month}" if lang == "fr" else f"{month} {message_time.day:02d}"
+    return f"{day}, {clock}"
 
 
-def local_date_label(now=None):
-    return (now or datetime.now().astimezone()).astimezone().strftime("%A, %B %d, %Y")
+def local_date_label(now=None, lang="en"):
+    words, today = _words(lang), (now or datetime.now().astimezone()).astimezone()
+    day, month = words["days"][today.weekday()], words["months"][today.month - 1]
+    if lang == "fr":
+        return f"{day} {today.day} {month} {today.year}"
+    return f"{day}, {month} {today.day:02d}, {today.year}"
 
 
 class ChatHistoryStore:

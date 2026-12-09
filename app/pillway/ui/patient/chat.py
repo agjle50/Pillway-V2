@@ -100,7 +100,7 @@ class ChatMixin:
         self._draw_progress(record, x2, header_y)
         date_y = header_y + self.S(46)
         self._chat_toast_x, self._chat_toast_y = (x1 + x2) / 2, header_y + self.S(23)  # where toasts show
-        self.text((x1 + x2) / 2, date_y, local_date_label(), 10, TEXT_MUTED, "bold", anchor="center")
+        self.text((x1 + x2) / 2, date_y, local_date_label(lang=self.lang), 10, TEXT_MUTED, "bold", anchor="center")
 
         input_h = self.S(64)
         input_y = y2 - self.S(22) - input_h
@@ -232,7 +232,7 @@ class ChatMixin:
         top = y + pad
         if not mine and show_avatar:
             self.tx(canvas, x1 + pad, top, get_settings().branding.assistant_name, 14, INK, "bold")
-        self.tx(canvas, x1 + bubble_w - pad, top, format_chat_time(message["time"]), 12, meta, anchor="ne")
+        self.tx(canvas, x1 + bubble_w - pad, top, format_chat_time(message["time"], lang=self.lang), 12, meta, anchor="ne")
         if not mine and show_avatar:
             top += self.S(26)
         else:

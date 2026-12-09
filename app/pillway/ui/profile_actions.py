@@ -28,8 +28,8 @@ class ProfileActionsMixin:
 
     def add_patient_profile(self):
         name = simpledialog.askstring(
-            "Add patient",
-            "Enter a name for this local demo patient profile:",
+            self.tr("Add patient"),
+            self.tr("Enter a name for this local demo patient profile:"),
             parent=self,
         )
         if name is None:
@@ -60,12 +60,13 @@ class ProfileActionsMixin:
             key for key, item in self.profiles.items() if item["role"] == profile["role"]
         ]
         if len(role_ids) <= 1:
-            self.profile_status = f"The last {profile['role'].lower()} profile cannot be deleted."
+            self.profile_status = ("The last patient profile cannot be deleted." if profile["role"] == "Patient"
+                                   else "The last pharmacist profile cannot be deleted.")
             self.render()
             return
         confirmed = messagebox.askyesno(
-            "Delete profile",
-            f"Delete {profile['name']} and permanently remove their saved chat log?",
+            self.tr("Delete profile"),
+            self.tr(f"Delete {profile['name']} and permanently remove their saved chat log?"),
             parent=self,
             default=messagebox.NO,
         )
@@ -85,8 +86,8 @@ class ProfileActionsMixin:
             scrubbed_store.save(scrubbed_logs)
         except OSError as error:
             messagebox.showerror(
-                "Could not delete chat history",
-                f"The profile was not deleted because its chat history could not be cleared:\n{error}",
+                self.tr("Could not delete chat history"),
+                self.tr(f"The profile was not deleted because its chat history could not be cleared:\n{error}"),
                 parent=self,
             )
             return
@@ -99,8 +100,8 @@ class ProfileActionsMixin:
         except OSError as error:
             self.profile_status = "The chat log was cleared, but the profile could not be deleted."
             messagebox.showerror(
-                "Profile deletion incomplete",
-                f"The chat log was cleared, but the profile file could not be updated:\n{error}",
+                self.tr("Profile deletion incomplete"),
+                self.tr(f"The chat log was cleared, but the profile file could not be updated:\n{error}"),
                 parent=self,
             )
             self.render()
@@ -127,8 +128,8 @@ class ProfileActionsMixin:
         except OSError as error:
             self.profile_status = "Profile and chat were deleted; local chat index cleanup failed."
             messagebox.showerror(
-                "Chat index cleanup failed",
-                f"The chat messages were cleared, but the local chat file could not be fully updated:\n{error}",
+                self.tr("Chat index cleanup failed"),
+                self.tr(f"The chat messages were cleared, but the local chat file could not be fully updated:\n{error}"),
                 parent=self,
             )
             self.render()
@@ -138,10 +139,10 @@ class ProfileActionsMixin:
 
     def delete_all_local_data(self):
         confirmed = messagebox.askyesno(
-            "Delete all local Pillway data",
-            "Permanently delete all saved profiles and chat logs from this PC? "
+            self.tr("Delete all local Pillway data"),
+            self.tr("Permanently delete all saved profiles and chat logs from this PC? "
             "This removes the local profiles.json and chat_history.json files. "
-            "Built-in demo accounts will be restored afterward.",
+            "Built-in demo accounts will be restored afterward."),
             parent=self,
             default=messagebox.NO,
         )
@@ -160,8 +161,8 @@ class ProfileActionsMixin:
                     path.unlink()
         except OSError as error:
             messagebox.showerror(
-                "Could not delete all local data",
-                f"Some files may already have been deleted. Fix the file access issue and retry:\n{error}",
+                self.tr("Could not delete all local data"),
+                self.tr(f"Some files may already have been deleted. Fix the file access issue and retry:\n{error}"),
                 parent=self,
             )
             return

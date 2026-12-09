@@ -75,17 +75,19 @@ class AIConnectionMixin:
         title = (f"Connected: Sarah is using {PROVIDER_NAMES[provider]} ({model_for('chat', settings.ai)})" if live else
                  "Not connected: Sarah is in demo mode (scripted replies)")
         self.text(x1 + self.S(20), top + self.S(28), title, 16, ink, "bold")
-        detail = (f"Natural conversation is {'on' if settings.ai.conversation_style == 'natural' else 'off'}. "
-                  f"Key …{settings.api_key[-4:]} from {settings.api_key_source}." if live else
-                  self.service.brain.status_note() or f"Paste a {label} below to connect.")
+        # (worded as fixed start/end + the changing part, so data/french_ui.json can translate it)
+        natural = settings.ai.conversation_style == "natural"
+        detail = (self.tr("Natural conversation: on." if natural else "Natural conversation: off.") + " "
+                  + self.tr(f"Key used: …{settings.api_key[-4:]} ({settings.api_key_source}).") if live else
+                  self.service.brain.status_note() or f"{label}: paste it below to connect.")
         self.text(x1 + self.S(20), top + self.S(58), detail, 13, TEXT_DARK)
         ignored = [item for item in getattr(settings, "api_keys_found", []) if not item["used"]
                    and item["ends"] != settings.api_key[-4:]]
         if ignored:   # another key on this computer could be confusing: say which one is used
-            names = ", ".join(f"…{i['ends']} ({i['kind']}) in {i['source']}" for i in ignored)
+            names = ", ".join(f"…{i['ends']} ({i['kind']}) · {i['source']}" for i in ignored)
             self.c.create_text(x2 + self.S(16), top, anchor="nw", width=int(self.S(300)), fill=RED,
-                               font=self.font(12), text=f"Other keys found and NOT used: {names}. "
-                               "Remove them if they're old (see python Pillway.py --check-ai).")
+                               font=self.font(12), text=self.tr(f"Other keys found and NOT used: {names}. "
+                                                                "Remove them if they're old (see python Pillway.py --check-ai)."))
 
         # key field
         y = top + self.S(116)
@@ -120,7 +122,7 @@ class AIConnectionMixin:
         provider = get_settings().ai.provider
         if not KEY_PATTERNS[provider].match(key):
             start = {"deepseek": " (it should start with sk-)", "gemini": " (it should start with AIza)"}.get(provider, "")
-            self.ai_connection_status = f"✕ That doesn't look like a {KEY_HELP[provider][0]}{start}."
+            self.ai_connection_status = f"✕ That key doesn't look right{start}."
             self.render()
             return
         settings = get_settings()
