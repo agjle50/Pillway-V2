@@ -667,6 +667,7 @@
   },
   "flag_policy": {
     "_about": "WHEN A MESSAGE GOES TO THE PHARMACIST (edit freely). emergency_topics: Sarah tells the patient to call 911 now (the pharmacist also sees it as an urgent flag). Everything on the tier1 (urgent) list is flagged to the pharmacist at once, and so is anything in flag_at_once_topics (feet; words a pharmacist added for one patient). urgent_words: if the patient's message contains one, it is flagged at once. Everything else that sounds like a symptom (tier2) is NOT flagged straight away: Sarah asks how bad it is first, and flags it only if the answer contains one of serious_follow_up_words (or a pain score of 7/10 or more). Topic names must match the 'topic' of an entry in tier1/tier2 above.",
+    "low_sugar_topics": ["possible low blood sugar"],
     "emergency_topics": [
       "chest pain",
       "signs of stroke",

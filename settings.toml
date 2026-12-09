@@ -140,6 +140,10 @@ api_key_env_var = "DEEPSEEK_API_KEY"
 [safety]
 # Blood sugar in mmol/L. Diabetes Canada calls below 3.9 "low". (confirm with Pillway)
 blood_sugar_low = 3.9          # below this = URGENT (Tier 1)
+# true = when a patient reports a LOW sugar (a reading under blood_sugar_low, or low-sugar words like
+# "shaky, I think I'm low"), Sarah's urgent reply also says what to do right now: 15 g of fast sugar,
+# check again in 15 minutes (Diabetes Canada's "rule of 15"; wording in data/advice.json).
+low_sugar_first_aid = true
 blood_sugar_high = 14.0        # at or above this = WATCH (Tier 2)   (confirm with Pillway)
 blood_sugar_very_high = 20.0   # at or above this = URGENT (Tier 1)  (confirm with Pillway)
 # Blood pressure in mmHg (top number / bottom number). (confirm with Pillway)

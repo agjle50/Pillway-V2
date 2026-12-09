@@ -56,6 +56,7 @@ SCHEMA = {
     },
     "safety": {
         "blood_sugar_low": (3.9, float, (1.0, 10.0)),
+        "low_sugar_first_aid": (True, bool, None),
         "blood_sugar_high": (14.0, float, (7.0, 40.0)),
         "blood_sugar_very_high": (20.0, float, (8.0, 50.0)),
         "bp_systolic_urgent": (180, int, (120, 260)),

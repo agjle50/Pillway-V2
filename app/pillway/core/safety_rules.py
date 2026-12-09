@@ -132,7 +132,7 @@ def check_readings(text, thresholds):
             tier = 1
         elif value >= t.blood_sugar_high:
             tier = 2
-        readings.append({"kind": "blood sugar", "value": f"{value:g} mmol/L{unit_note}", "tier": tier})
+        readings.append({"kind": "blood sugar", "value": f"{value:g} mmol/L{unit_note}", "tier": tier, "mmol": value})
     return readings
 
 

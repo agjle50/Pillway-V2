@@ -42,7 +42,23 @@ def decide(layer1, layer2, ai_status):
         "matched_words": layer1.matched_words,
         "readings": [r for r in layer1.readings if r.get("tier")],
         "context_topics": sorted({m.topic for m in layer1.matches if m.tier == 3 and not m.negated}),
+        "low_sugar": is_low_sugar(layer1),
     }
+
+
+def is_low_sugar(layer1):
+    """A LOW blood sugar: a reading under [safety] blood_sugar_low, or low-sugar words ("shaky, I think
+    I'm low"). Sarah then says what to do right now (bug 10). Off with [safety] low_sugar_first_aid."""
+    from config import get_settings
+    safety = get_settings().safety
+    if not safety.low_sugar_first_aid:
+        return False
+    if any(r.get("kind") == "blood sugar" and r.get("mmol") is not None and r["mmol"] < safety.blood_sugar_low
+           for r in layer1.readings):
+        return True
+    from .safety_rules import load_buzzwords
+    topics = set(load_buzzwords().get("flag_policy", {}).get("low_sugar_topics", []))
+    return any(m.topic in topics and not m.negated and m.tier in (1, 2) for m in layer1.matches)
 
 
 def _reason(layer1, layer2, ai_status, final):
