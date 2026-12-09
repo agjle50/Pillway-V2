@@ -292,87 +292,98 @@ class CallAudioMixin:
         self._call_poll_job = None
         if not self.call_open or not self.call_state:
             return
-        state = self.call_state
-        redraw = False
-        mic_open = apply_mic_gate(self)
-        while self.call_events is not None:
-            try:
-                event, value = self.call_events.get_nowait()
-            except queue.Empty:
-                break
-            if event == "echo_level":
-                self._watch_for_interrupt(value)
-                continue
-            if event in ("level", "partial", "final") and not mic_open:
-                # captured while Sarah was talking (or muted): her own voice, never the patient's turn
-                if event == "final" and value:
-                    debug_log.log("call", "heard (DROPPED)", why=mic_should_listen(state)[1],
-                                  text=debug_log.snippet(value))
-                continue
-            if event == "level":
-                sensitivity = get_settings().call.voice_meter_sensitivity
-                state["level"] = 0.0 if state["muted"] else min(1.0, value * sensitivity)
-            elif event == "state" and value == "listening":
-                state["status"] = (
-                    ("Listening. Speak naturally; mute the microphone whenever you like."
-                     if self.lang == "en" else
-                     "Écoute active. Parlez normalement; vous pouvez couper le micro à tout moment.")
-                    if not self.speech_recognition_disabled() else
-                    ("Speech recognition is disabled. Switch to chat to continue."
-                     if self.lang == "en" else
-                     "La reconnaissance vocale est désactivée. Passez au clavardage pour continuer.")
-                )
-            elif event == "status":
-                state["status"] = value
-                debug_log.log("speech", "status", text=debug_log.snippet(value))
-            elif event == "state":
-                debug_log.log("speech", f"recognizer {value}")
-            elif event == "speech" and not state["muted"]:
-                if value:   # their voice was just detected: show it at once, before any words are ready
-                    state["last_voice"] = time.monotonic()
-                    if not state.get("partial") or state.get("partial") == "…":
-                        self._set_live_words(" ".join(state["heard"] + ["…"]))
-            elif event == "partial" and value and not state["muted"]:
-                self._set_live_words(" ".join(state["heard"] + [value]))
-            elif event == "final" and value and not state["muted"]:
-                debug_log.log("call", "heard (used)", text=debug_log.snippet(value))
-                state["heard"].append(value)
-                self._set_live_words(" ".join(state["heard"]))   # stays until the message is saved
-            elif event == "error":
-                debug_log.log("speech", "ERROR", text=debug_log.snippet(value))
-                error = str(value)
-                if len(error) > 110:
-                    error = error[:107].rstrip() + "..."
-                state.update(
-                    mic_missing=True, meter_available=False, level=0.0,
-                    error=True,
-                    status=(f"Microphone unavailable: {error}" if self.lang == "en"
-                            else f"Microphone indisponible : {error}"),
-                )
-                redraw = True
-        if state["heard"]:
-            now = time.monotonic()
-            since = state.setdefault("heard_since", now)
-            if not patient_mid_turn(self) or now - since > turn_max_wait():
-                # BUG FIX: "No." ... "Not at all." gave TWO replies, spoken one after the other (the
-                # first one already out of date). Now a reply Sarah hasn't started saying yet is
-                # dropped, and the AI answers everything the patient said, together.
-                if not drop_unsaid_reply(self):
-                    self._send_call_text(" ".join(state["heard"]))
-                    state["heard"] = []
-                    state.pop("heard_since", None)
-        if state.pop("reply_ready", False) and getattr(self, "store", None) is not None:
-            # BUG FIX: the call used to notice a new reply only at the next screen redraw (up to 0.7 s)
-            self.record = self.store.load(self.patient_id)
-        filler = getattr(self, "_maybe_say_filler", None)
-        if filler:
-            filler()
-        self._speak_new_replies()
-        if redraw:
-            self.render()
-        else:
-            self._update_call_widgets()
-        self._call_poll_job = self.after(75, self._tick_call)
+        try:
+            state = self.call_state
+            redraw = False
+            mic_open = apply_mic_gate(self)
+            while self.call_events is not None:
+                try:
+                    event, value = self.call_events.get_nowait()
+                except queue.Empty:
+                    break
+                if event == "echo_level":
+                    self._watch_for_interrupt(value)
+                    continue
+                if event in ("level", "partial", "final") and not mic_open:
+                    # captured while Sarah was talking (or muted): her own voice, never the patient's turn
+                    if event == "final" and value:
+                        debug_log.log("call", "heard (DROPPED)", why=mic_should_listen(state)[1],
+                                      text=debug_log.snippet(value))
+                    continue
+                if event == "level":
+                    sensitivity = get_settings().call.voice_meter_sensitivity
+                    state["level"] = 0.0 if state["muted"] else min(1.0, value * sensitivity)
+                elif event == "state" and value == "listening":
+                    state["status"] = (
+                        ("Listening. Speak naturally; mute the microphone whenever you like."
+                         if self.lang == "en" else
+                         "Écoute active. Parlez normalement; vous pouvez couper le micro à tout moment.")
+                        if not self.speech_recognition_disabled() else
+                        ("Speech recognition is disabled. Switch to chat to continue."
+                         if self.lang == "en" else
+                         "La reconnaissance vocale est désactivée. Passez au clavardage pour continuer.")
+                    )
+                elif event == "status":
+                    state["status"] = value
+                    debug_log.log("speech", "status", text=debug_log.snippet(value))
+                elif event == "state":
+                    debug_log.log("speech", f"recognizer {value}")
+                elif event == "speech" and not state["muted"]:
+                    if value:   # their voice was just detected: show it at once, before any words are ready
+                        state["last_voice"] = time.monotonic()
+                        if not state.get("partial") or state.get("partial") == "…":
+                            self._set_live_words(" ".join(state["heard"] + ["…"]))
+                elif event == "partial" and value and not state["muted"]:
+                    self._set_live_words(" ".join(state["heard"] + [value]))
+                elif event == "final" and value and not state["muted"]:
+                    debug_log.log("call", "heard (used)", text=debug_log.snippet(value))
+                    state["heard"].append(value)
+                    self._set_live_words(" ".join(state["heard"]))   # stays until the message is saved
+                elif event == "error":
+                    debug_log.log("speech", "ERROR", text=debug_log.snippet(value))
+                    error = str(value)
+                    if len(error) > 110:
+                        error = error[:107].rstrip() + "..."
+                    state.update(
+                        mic_missing=True, meter_available=False, level=0.0,
+                        error=True,
+                        status=(f"Microphone unavailable: {error}" if self.lang == "en"
+                                else f"Microphone indisponible : {error}"),
+                    )
+                    redraw = True
+            if state["heard"]:
+                now = time.monotonic()
+                since = state.setdefault("heard_since", now)
+                if not patient_mid_turn(self) or now - since > turn_max_wait():
+                    # BUG FIX: "No." ... "Not at all." gave TWO replies, spoken one after the other (the
+                    # first one already out of date). Now a reply Sarah hasn't started saying yet is
+                    # dropped, and the AI answers everything the patient said, together.
+                    if not drop_unsaid_reply(self):
+                        self._send_call_text(" ".join(state["heard"]))
+                        state["heard"] = []
+                        state.pop("heard_since", None)
+            if state.get("reply_ready") and getattr(self, "store", None) is not None:
+                # BUG FIX: the call used to notice a new reply only at the next screen redraw (up to 0.7 s)
+                self.record = self.store.load(self.patient_id)
+                state.pop("reply_ready", None)      # only once it really loaded (else: next tick)
+            filler = getattr(self, "_maybe_say_filler", None)
+            if filler:
+                filler()
+            self._speak_new_replies()
+            if redraw:
+                self.render()
+            else:
+                self._update_call_widgets()
+        except Exception as error:   # BUG FIX: one failed step (e.g. Windows briefly locking the
+            # patient file) used to stop this loop for good: no voice, no mic, no timer for the rest
+            # of the call. Now the step is skipped and the call carries on.
+            note = f"{type(error).__name__}: {error}"
+            if note != getattr(self, "_last_call_step_error", None):   # once, not 13 times a second
+                self._last_call_step_error = note
+                debug_log.log("call", "call step failed, carrying on", error=note)
+        finally:
+            if self.call_open and self.call_state and getattr(self, "_call_poll_job", None) is None:
+                self._call_poll_job = self.after(75, self._tick_call)
 
     def _update_call_widgets(self):
         """Animate the equalizer, Sarah's mouth, the live captions, the call notice and the timer."""

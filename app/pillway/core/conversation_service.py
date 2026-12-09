@@ -50,6 +50,16 @@ def last_question(reply):
 SYMPTOM_FOLLOWUP_TURNS = 2   # Sarah's turns to ask "how bad is it?" herself before the app lets it go
 
 
+def only_a_medication_question(text, layer1, ai_says=False):
+    """True when the patient asks about a medicine but mentions no symptom ("Can I take Advil with my
+    ramipril?"). BUG FIX: the AI safety check calls that a possible side effect (a non-urgent concern),
+    so a symptom check started and "How bad is it, from 1 to 10?" was glued onto Sarah's answer; the
+    patient's next "yes" was then saved as a mild symptom. The pharmacist already gets every
+    medication question. A real symptom in the same message ("my foot hurts, can I take Advil?") is
+    caught by the word list and still followed up."""
+    return bool(ai_says or parse.is_medication_question(text)) and not layer1.is_alert
+
+
 def symptom_followup(check, reply, lang, max_turns=SYMPTOM_FOLLOWUP_TURNS):
     """After the patient mentions a symptom: make sure "how bad is it?" is asked at the RIGHT moment.
 
@@ -909,7 +919,7 @@ class ConversationService:
             message = next(m for m in record["messages"] if m["id"] == message_id)
             if heard != text:
                 message["heard_as"] = heard
-            if gated:
+            if gated and not only_a_medication_question(heard, layer1, talk.get("medication_question")):
                 self._start_symptom_check(record, message_id, layer2)
             flag = None
             if decision["final_tier"]:
@@ -938,6 +948,17 @@ class ConversationService:
             known = ({q["id"] for q in question_list(record)} | optional) if convo["stage"] != "done" else set()
             # Safety net: the patient's message answers the question Sarah just asked. If the AI forgot
             # to report it, record their words, so the same question is never asked twice in a row.
+            # BUG FIX (answers one question off): the AI reported "barriers" as answered with the value
+            # "not answered yet, talked about sleep instead" while asking it again. It was saved, the
+            # check-in moved on, and every later answer was filed under the question before it. A
+            # question the AI is asking again, or whose "answer" says it isn't one, stays open.
+            not_an_answer = keyword_pattern("not_an_answer_value")
+            still_open = {item["id"].strip() for item in talk.get("answered", [])
+                          if item["id"].strip() in known and (item["id"].strip() == talk.get("asking")
+                                                              or not_an_answer.search(str(item.get("value") or "")))}
+            if still_open:
+                talk["answered"] = [item for item in talk["answered"] if item["id"].strip() not in still_open]
+                debug_log.log("checkin", "answer not saved: Sarah is still asking it", question=",".join(sorted(still_open)))
             last = convo.get("last_asking")
             reported = {item["id"].strip() for item in talk.get("answered", [])}
             # BUG FIX: "Okay." / "wait, what?" / a question back used to be saved as the answer, and the
@@ -946,7 +967,7 @@ class ConversationService:
             # Only while the questions are under way: during "ready" Sarah is just asking if now is a
             # good time, so a "Hey." must not be saved as the answer to the question left open last time.
             if (last and convo["stage"] in ("questions", "wrap_up") and last in known and last not in convo["answers"]
-                    and last not in reported
+                    and last not in reported and last not in still_open
                     and not talk.get("small_talk") and not talk.get("medication_question")
                     and talk.get("asking") != last and not parse.is_non_answer(heard)):
                 talk.setdefault("answered", []).append({"id": last, "value": heard.strip()})
@@ -1133,7 +1154,7 @@ class ConversationService:
             plan = plan_turn(record, text)
             self._merge_ai_updates(plan, ai_result)
             message = next(m for m in record["messages"] if m["id"] == message_id)
-            if gated:
+            if gated and not only_a_medication_question(text, layer1, (ai_result or {}).get("medication_question")):
                 self._start_symptom_check(record, message_id, layer2)
             flag = None
             if decision["final_tier"]:

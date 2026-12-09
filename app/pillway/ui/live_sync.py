@@ -44,6 +44,8 @@ class LiveSyncMixin:
                     self._pending_session_ends.pop((patient_id, session_id), None)
                     self.service.end_session(patient_id, session_id, duration_s)
             stamp = (self.store.stamp(), tuple(sorted(self.service.busy)))
+            if getattr(self, "_unsent_chat", None):
+                self.restore_unsent_chat()    # a message that never reached Sarah goes back in the box
             if self._background_errors:
                 error = self._background_errors.pop(0)
                 self.toast = error
@@ -68,12 +70,19 @@ class LiveSyncMixin:
         return focused is not None and focused is not self.chat_entry and focused.winfo_class() in ("Entry", "Text")
 
     def run_in_background(self, work, friendly_error="Something went wrong. Please try again."):
-        """Run work() in a thread; the poll loop redraws when it finishes."""
+        """Run work() in a thread; the poll loop redraws when it finishes.
+        friendly_error: the toast text, or a function(error) -> text that can check what really happened."""
         def runner():
             try:
                 work()
             except Exception as error:  # never crash the window
-                self._background_errors.append(friendly_error)
+                message = friendly_error
+                if callable(friendly_error):
+                    try:
+                        message = friendly_error(error)
+                    except Exception:
+                        message = "Something went wrong. Please try again."
+                self._background_errors.append(message)
                 print(f"[background] {type(error).__name__}: {error}")
             finally:
                 self._background_done = True

@@ -226,6 +226,7 @@ class PillwayApp(
         self.microphone_test_error = False
         self._mic_test_job = None
         self.chat_draft = ""
+        self._unsent_chat = []      # messages that never reached Sarah, put back in the box
         self.chat_focus_requested = False
         self.chat_entry = None
         self.voice_listener = None

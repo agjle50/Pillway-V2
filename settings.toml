@@ -553,6 +553,10 @@ minutes_per_follow_up_high = 15
 [storage]
 # Leave blank for the normal place (Windows: AppData\Local\Pillway, Mac and Linux: ~/.local/share/Pillway).
 data_folder = ""
+# Windows briefly says "Access is denied" when one part of the app saves a file while another part
+# is reading it (e.g. right after you press send). Instead of losing the message, saving and reading
+# wait and try again for up to this many seconds. 0 = never retry (not recommended on Windows).
+file_busy_retry_seconds = 2.0
 
 
 # -----------------------------------------------------------------------------

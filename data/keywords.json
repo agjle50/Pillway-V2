@@ -124,6 +124,7 @@
     "_about": "regex: the patient has nothing more to add at the end of the check-in (then the care plan is drafted).",
     "regex": "that'?s (?:all|everything|it)|nothing else|no(?:pe)?,? (?:thanks|thank you)|i'?m good|c'est tout|rien d'autre"
   },
+  "not_an_answer_value": {"_about": "regex: the AI's own summary of an 'answer' says it isn't one (e.g. 'not answered yet, talked about sleep instead'), so it is not saved and the question stays open.", "regex": "\\b(?:not (?:yet )?answered|(?:no|without) (?:\\w+ ){0,2}answer|did ?n[o']?t (?:really )?answer|has ?n[o']?t answered|unanswered|talked about .{0,60}instead|(?:pas|toujours pas) (?:encore )?répondu|n[’']a pas répondu|pas de réponse|sans réponse|a parlé d.{0,60}(?:à la place|plutôt))"},
   "severity_asked": {
     "_about": "regex: Sarah already asked how bad a symptom is (so the app doesn't ask again).",
     "regex": "1 (?:to|and|à|et) 10|how bad|how severe|how strong|à quel point|sur 10|out of 10"

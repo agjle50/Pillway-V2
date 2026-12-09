@@ -234,6 +234,7 @@ SCHEMA = {
     },
     "storage": {
         "data_folder": ("", str, None),
+        "file_busy_retry_seconds": (2.0, float, (0.0, 30.0)),
     },
     "dev": {
         "dev_mode": (False, bool, None),

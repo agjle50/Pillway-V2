@@ -32,6 +32,8 @@
     "chat.shared_watch": {"en": "Your pharmacist will review this", "fr": "Votre pharmacien examinera ceci"},
     "chat.read_aloud": {"en": "Read aloud", "fr": "Lire à voix haute"},
     "chat.copy": {"en": "Copy", "fr": "Copier"},
+    "chat.reply_failed": {"en": "{assistant} couldn't reply just now. Your message is saved; please try again.", "fr": "{assistant} n’a pas pu répondre pour le moment. Votre message est enregistré; veuillez réessayer."},
+    "chat.send_failed": {"en": "Sorry, your message didn't go through. It's back in the box, just press send again.", "fr": "Désolée, votre message n’est pas passé. Il est de retour dans la boîte, appuyez simplement sur envoyer."},
     "chat.back": {"en": "Change my last answer", "fr": "Modifier ma dernière réponse"},
     "chat.offline": {"en": "Offline mode: Sarah is using her built-in answers.", "fr": "Mode hors ligne : Sarah utilise ses réponses intégrées."},
     "chat.voice_preparing": {"en": "Preparing offline voice typing…", "fr": "Préparation de la dictée vocale hors ligne…"},
