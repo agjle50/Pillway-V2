@@ -495,6 +495,9 @@ voice_engine = "deepseek"
 # If Sarah's reply isn't ready after this many seconds on a call, she says "One moment, let me think."
 # (Her "one moment" lines are in data/keywords.json, "call_fillers".)
 filler_after_seconds = 4.0
+# true = Sarah finishes her short "one moment" line before the real reply starts (her reply's
+# voice is fetched meanwhile, so it costs nothing). false = the reply cuts the filler off.
+filler_finishes_before_reply = true
 # Show the small "we can't hear you" notice after this many seconds without hearing the patient.
 silence_notice_seconds = 8.0
 # Space between words in the call captions, as a share of the text size (0.3 = a normal space;

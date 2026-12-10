@@ -600,8 +600,11 @@ class CallAudioMixin:
             if time.monotonic() - held < turn_max_wait():
                 return
         self.call_state.pop("reply_held_since", None)
-        # the real reply never waits behind "one moment": it simply takes over from the filler
-        if queue and (not self.call_state.get("sarah_speaking") or self.call_state.get("speaking_filler")):
+        # BUG FIX: the reply cut "One moment, let me think." to "One moment, l-" and its own voice then
+        # took seconds more (it's fetched early anyway). The short filler now finishes first;
+        # [call] filler_finishes_before_reply = false brings back the instant takeover.
+        takeover = self.call_state.get("speaking_filler") and             not getattr(get_settings().call, "filler_finishes_before_reply", True)
+        if queue and (not self.call_state.get("sarah_speaking") or takeover):
             ids = [item[0] for item in queue if isinstance(item, tuple)]
             text = "\n\n".join(item[1] if isinstance(item, tuple) else item for item in queue)
             queue.clear()

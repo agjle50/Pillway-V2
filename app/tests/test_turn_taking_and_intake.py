@@ -2,6 +2,8 @@
 
 import time
 import unittest
+
+from config import get_settings
 from queue import Queue
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -291,9 +293,28 @@ class FillerTests(unittest.TestCase):
             self.assertEqual(speak.call_count, 1)
             self.assertIn("moment", speak.call_args.args[0])
             lines.append({"role": "sarah", "id": "r1", "text": "Here's my answer."})
-            PillwayApp._speak_new_replies(app)        # the reply takes over from the filler at once
+            PillwayApp._speak_new_replies(app)
+            # BUG FIX (robot call, Dec 10): the reply cut "One moment, let me think." to "One moment, l-",
+            # then its own voice took 4.6 s more: half a phrase and silence. The filler finishes first.
+            self.assertEqual(speak.call_count, 1)
+            app.call_state.update(sarah_speaking=False, speaking_filler=False)   # the filler is done
+            PillwayApp._speak_new_replies(app)
         self.assertEqual(speak.call_count, 2)
         self.assertEqual(speak.call_args.args[0], "Here's my answer.")
+
+    def test_the_old_takeover_can_be_switched_back_on(self):
+        app = call_app()
+        app.patient_id = "maria"
+        app.service = SimpleNamespace(busy={"maria"})
+        lines = []
+        app.call_caption_lines = lambda: lines
+        app._speak_on_call = lambda text, ids=(): PillwayApp._speak_on_call(app, text, ids)
+        app.call_state["waiting_since"] = time.monotonic() - 5
+        with patch.object(get_settings().call, "filler_finishes_before_reply", False, create=True),                 patch("pillway.ui.patient.call_audio.speak") as speak:
+            PillwayApp._maybe_say_filler(app)
+            lines.append({"role": "sarah", "id": "r1", "text": "Here's my answer."})
+            PillwayApp._speak_new_replies(app)          # takes over from the filler at once
+        self.assertEqual(speak.call_count, 2)
 
     def test_a_quick_reply_gets_no_filler(self):
         app = call_app()

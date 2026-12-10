@@ -150,6 +150,7 @@ SCHEMA = {
         "sarah_speech_rate": (165, int, (80, 300)),
         "voice_engine": ("deepseek", str, ["deepseek", "microsoft", "computer"]),
         "filler_after_seconds": (4.0, float, (1.0, 30.0)),
+        "filler_finishes_before_reply": (True, bool, None),
         "echo_tail_seconds": (0.8, float, (0.2, 5.0)),
         "end_of_speech_seconds": (0.8, float, (0.3, 2.0)),
         "early_guess_seconds": (0.2, float, (0.1, 1.0)),
