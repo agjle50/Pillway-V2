@@ -17,7 +17,9 @@ Code lives in `app/` (`app/pillway/...`), tests in `app/tests/` (`cd app && pyth
 
 ## Tech in one breath
 - Speech to text: faster-whisper (CPU int8; small.en final + base.en preview), own loudness
-  segmenter with an "early guess" after a short pause.
+  segmenter with an "early guess" after a short pause. Or Cloudflare (`speech_to_text_engine =
+  "cloudflare"`): Deepgram Nova-3, ~0.6 s from the end of a sentence to its words (Whisper large v3
+  turbo there was 2.6 s), requests side by side and raced (`app/pillway/voice/cloudflare_speech.py`).
 - AI: DeepSeek chat (JSON mode). Voice: DeepSeek TTS (`app/pillway/voice/deepseek_voice.py`),
   text cleaned for speaking in `natural_voice.speech_text`.
 - Conversation logic: `app/pillway/core/conversation_service.py` (check-in stages, symptom

@@ -188,5 +188,42 @@ class RightMomentTests(unittest.TestCase):
         self.assertIn('"id": "topic_permission"', last_sent(self.sdk))
 
 
+class AfterANoSheStaysTests(unittest.TestCase):
+    """Owner's call (Dec 10): "No, I don't want to." -> "That's totally fine, no pressure. I'll let you go
+    then. Take care of yourself" -> "Bye for now." Like she wanted them gone. After a no she says it's no
+    problem and asks what else she can help with; she only says bye when THEY are done."""
+    def setUp(self):
+        self.sdk = FakeSDK([])
+        self.service = natural_service(self.sdk)
+        finished_check_in(self.service, same_conversation=False)
+
+    def say(self, patient, reply, **extra):
+        self.sdk.conversation.append(talk(reply, **extra))
+        return self.service.handle_message("maria", patient)
+
+    def test_the_answer_to_her_question_already_says_what_to_do_after_a_no(self):
+        self.say("hi sarah", "Mind if I ask a couple of quick things about fibre?", asking="topic_permission")
+        self.say("no, I don't want to", "No problem at all! Anything else I can help you with today?")
+        sent = last_sent(self.sdk)
+        self.assertIn("if_they_say_no", sent)
+        self.assertIn("anything else you can help with", sent)
+        from pillway.core.content import advice
+        self.assertIn(json.dumps(advice("after_topic_no", "en"))[1:-1], sent)   # her example line (data/)
+
+    def test_later_turns_still_say_dont_wrap_up_because_of_the_no(self):
+        self.say("hi sarah", "Mind if I ask a couple of quick things about fibre?", asking="topic_permission")
+        self.say("no thanks", "No problem! Anything else I can help with?")
+        self.say("hmm not really", "Okay! I'm here if anything comes up.")
+        self.assertIn("only when they say they're done", last_sent(self.sdk))
+
+    def test_a_tired_hello_gets_the_same_care(self):
+        self.say("not today, I'm a bit tired", "Aw, rest up. Anything I can help with?")
+        self.assertIn("anything else you can help with", last_sent(self.sdk))
+
+    def test_the_line_has_french(self):
+        from pillway.core.content import advice
+        self.assertNotEqual(advice("after_topic_no", "fr"), advice("after_topic_no", "en"))
+
+
 if __name__ == "__main__":
     unittest.main()

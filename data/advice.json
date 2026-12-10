@@ -306,6 +306,10 @@
     "en": "This could be an emergency. Please call 911 now, or have someone take you to the nearest emergency department. Don't wait for a reply from us.",
     "fr": "Ceci pourrait être une urgence. Composez le 911 maintenant, ou demandez à quelqu'un de vous conduire à l'urgence la plus proche. N'attendez pas notre réponse."
   },
+  "after_topic_no": {
+    "en": "No problem at all! Anything else I can help you with today, or anything on your mind?",
+    "fr": "Aucun problème! Est-ce que je peux vous aider avec autre chose aujourd'hui, ou quelque chose vous préoccupe?"
+  },
   "symptom_followup_ask": {
     "en": "Oh, sorry to hear that. How bad is it, like from 1 to 10? And is it getting better or worse?",
     "fr": "Oh, désolée d'entendre ça. C'est à quel point, sur 10? Et est-ce que ça s'améliore ou ça empire?"

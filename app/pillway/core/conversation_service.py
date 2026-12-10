@@ -835,6 +835,12 @@ class ConversationService:
                              for q in topic["questions"] if q["id"] not in answers]
                 permission = self._topic_permission(record)
                 extra = {}
+                # BUG FIX (owner's call): "No, I don't want to." -> "I'll let you go then. Take care" ->
+                # "Bye for now", like she wanted them gone. A no to the topic isn't a no to her.
+                after_no = {"what_to_do": "say it's no problem, then ask if there's anything else you can help "
+                            "with (or anything on their mind). Don't wrap up or say goodbye because of the no: "
+                            "say bye only when they say they're done",
+                            "example": advice("after_topic_no", record.get("language", "en"))}
                 if permission["status"] == "yes":
                     remaining = questions
                 else:
@@ -850,7 +856,8 @@ class ConversationService:
                         return {**base, "session_type": "check-in (just talking: they said not now to this "
                                 f"month's topic, {topic['title_en'].lower()}; don't bring it up or hint at it)",
                                 "remaining": [], "suggested_next": "anything_else", "already_answered": {},
-                                "topic_status": "they said not now (or moved on): let the topic go"}
+                                "topic_status": "they said not now (or moved on): let the topic go",
+                                "after_their_no": after_no}
                     ask["about"] += (": only when the moment fits (they seem up for it); if they sound tired, "
                                      "busy, upset or are on another subject, don't ask now")
                     remaining = [ask] if may_offer else []
@@ -860,6 +867,9 @@ class ConversationService:
                         "no": "they said not now (or moved on): let the topic go"}[permission["status"]]
                     if permission["status"] == "asked":
                         extra["if_they_say_yes"] = questions
+                        extra["if_they_say_no"] = after_no          # (not now, maybe later, another subject)
+                    elif permission["status"] == "no":
+                        extra["after_their_no"] = after_no
                 return {**base, "session_type": "monthly follow-up call (10-15 minutes, ONE topic only)",
                         "topic": {k: topic[k] for k in ("id", "title_en", "goal", "facts", "source")},
                         "remaining": remaining, "suggested_next": remaining[0]["id"] if remaining else "anything_else",
