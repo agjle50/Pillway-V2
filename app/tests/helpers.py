@@ -16,7 +16,6 @@ def use_temp_settings(demo_mode=True, **overrides):
     # make a test talk to the internet or a real microphone: tests start from the shipped default.
     settings.call.speech_to_text_engine = "auto"
     settings.cloudflare_api_token = settings.cloudflare_account_id = ""
-    settings.ai.reuse_connections = False   # tests fake urllib: never open real connections
     for dotted, value in overrides.items():
         section, key = dotted.split("__")
         setattr(getattr(settings, section), key, value)
