@@ -42,6 +42,11 @@
       "merci d'avoir regardé"
     ]
   },
+  "voice_respellings": {
+    "_about": "How Sarah's VOICE spells words it misreads (English calls only; captions keep the normal spelling). Tested on the real DeepSeek voice with Whisper listening back. Whole words, any capital letter kept: \"Rough\" -> \"Ruff\". Turn all of it off with [call] voice_pronunciation_fixes = false.",
+    "ugh": "ugg",
+    "rough": "ruff"
+  },
   "call_fillers": {
     "_about": "What Sarah says on a call when a reply is unusually slow (after [call] filler_after_seconds). She uses them in turn.",
     "en": [
