@@ -49,6 +49,11 @@ class LiveSyncMixin:
             if self._background_errors:
                 error = self._background_errors.pop(0)
                 self.toast = error
+                # BUG FIX: it never closed on its own (stayed up, even on other pages)
+                self._toast_token = getattr(self, "_toast_token", 0) + 1
+                token = self._toast_token
+                from config import get_settings
+                self.after(round(get_settings().ui.error_toast_seconds * 1000), lambda: self._clear_toast(token))
             if self.role and (stamp != self._last_stamp or self._background_done):
                 self._background_done = False
                 first = self._last_stamp is None

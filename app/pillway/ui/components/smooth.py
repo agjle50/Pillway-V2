@@ -94,6 +94,22 @@ def _stretch_middle(small, width, height, corner):
     return out
 
 
+def veil_image(width, height, rgb, opacity):
+    """A see-through sheet of one colour (dims the page behind a pop-up card)."""
+    return Image.new("RGBA", (max(1, width), max(1, height)), tuple(rgb) + (round(opacity * 255),))
+
+
+def veil(canvas, x1, y1, x2, y2, colour, opacity, tags=None):
+    """Lay a see-through sheet over a part of the canvas. Returns the item id."""
+    w, h = max(1, round(x2 - x1)), max(1, round(y2 - y1))
+    rgba = _rgba(colour, canvas)
+    key = ("veil", w, h, rgba[:3], round(opacity, 2))
+    image = _cache.get(key)
+    if image is None:
+        image = _cache[key] = ImageTk.PhotoImage(veil_image(w, h, rgba[:3], opacity), master=canvas)
+    return canvas.create_image(round(x1), round(y1), image=image, anchor="nw", tags=tags)
+
+
 def _render(widget, kind, width, height, radius, fill, outline, line):
     key = (kind, width, height, round(radius, 1), fill, outline, round(line, 1))
     image = _cache.get(key)

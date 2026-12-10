@@ -7,6 +7,8 @@ the questionnaire told her, asks if anything has changed, then asks the importan
 (chosen from the questionnaire results) with follow-ups. "Later" hides it until the next sign-in.
 """
 
+from config import get_settings
+
 from ... import debug_log
 from ...core import intake
 from ..theme import BORDER, INK, RED, RED_SOFT, RED_TEXT, SHADOW, TEXT_DARK, TEXT_MUTED, WHITE
@@ -30,6 +32,11 @@ class CheckInPopupMixin:
         width, height = min(self.S(560), px2 - px1 - self.S(60)), self.S(300)
         cx, cy = (px1 + px2) / 2, (py1 + py2) / 2
         x1, y1, x2, y2 = cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2
+        # BUG FIX: the card sat on the Call/Chat cards with bits of them sticking out. Dim the page behind
+        # it, like any pop-up ([ui] popup_backdrop_opacity); the sheet also keeps clicks off the cards.
+        opacity = get_settings().ui.popup_backdrop_opacity
+        if opacity > 0:
+            self.veil(px1, py1, px2, py2, INK, opacity, tags="checkin_popup")
         # a soft shadow, then the white Pillway card
         self.rrect(x1 + self.S(2), y1 + self.S(6), x2 + self.S(2), y2 + self.S(6), self.S(12), fill=SHADOW,
                    tags="checkin_popup")

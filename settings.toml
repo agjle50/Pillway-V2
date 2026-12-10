@@ -190,6 +190,11 @@ demo_password = "demo"
 # How long the small pop-up messages ("Saved", "Sarah couldn't reply…") stay before closing on their own.
 # Every pop-up also has an X to close it right away.
 toast_seconds = 2.5
+# Error pop-ups ("Something went wrong...") stay a little longer, so there's time to read them.
+error_toast_seconds = 6.0
+# When a pop-up card opens over the page (the check-in reminder), the page behind is dimmed this much
+# (0 = not dimmed, 0.9 = almost dark), so it's clear what's in front.
+popup_backdrop_opacity = 0.35
 # How long the call notices ("We can't hear you", "You're on mute") stay before closing on their own.
 call_notice_seconds = 6
 # Smooth animations (page fade-ins, call start/end, equalizers, words appearing). false = instant.
@@ -220,6 +225,9 @@ chat_read_seconds_max = 1.3
 chat_typing_words_per_second = 12.0
 chat_typing_min_seconds = 1.2
 chat_typing_max_seconds = 2.5
+# While "Sarah is responding" shows, how often (seconds) the chat checks whether her reply is back.
+# The check is tiny; the chat is only redrawn when her reply is there.
+chat_reply_check_seconds = 0.1
 # Buttons rise a little under the mouse, smoothly. hover_lift_pixels = how far (0 to 8).
 hover_lift = true
 hover_lift_pixels = 2

@@ -25,11 +25,23 @@ class PatientDashboardMixin:
         """The off-white content panel with a thin border (Pillway's card style)."""
         self.c.create_rectangle(x1, y1, x2, y2, fill=PAGE_BG, outline=BORDER, tags="sheet")
 
+    def chat_fab_spot(self):
+        """(centre x, centre y, radius) of the round chat button in the bottom-right corner."""
+        _px1, _py1, px2, py2 = self.panel_box()
+        r = self.S(30)
+        return px2 - self.S(14) - r, py2 - self.S(14) - r, r
+
+    def content_bottom(self, py2):
+        """Where a tab's content must end. The Care plan scrolls in its own box, which Tk always draws
+        ON TOP of the page: it hid the round chat button (BUG FIX), so it now stops above it."""
+        if self.tab == "Care plan":
+            _cx, cy, r = self.chat_fab_spot()
+            return cy - r - self.S(10)
+        return py2 - self.S(16)
+
     def draw_chat_fab(self):
         """Round red chat button in the bottom-right corner: opens the chat with Sarah."""
-        px1, py1, px2, py2 = self.panel_box()
-        r = self.S(30)
-        cx, cy = px2 - self.S(14) - r, py2 - self.S(14) - r
+        cx, cy, r = self.chat_fab_spot()
         self.circle(self.c, cx - r + self.S(1), cy - r + self.S(3), cx + r + self.S(1), cy + r + self.S(3),
                     fill="#d9d9de", tags="chat_fab")
         self.circle(self.c, cx - r, cy - r, cx + r, cy + r, fill=RED, tags=("chat_fab", "chat_fab::bg"))
@@ -95,7 +107,7 @@ class PatientDashboardMixin:
         content_w = min(self.S(820), px2 - px1 - self.S(80))
         x1, x2 = pcx - content_w / 2, pcx + content_w / 2
         if self.tab == "Care plan":
-            self.draw_patient_care_plan(px1 + self.S(30), px2 - self.S(30), y, py2 - self.S(16))
+            self.draw_patient_care_plan(px1 + self.S(30), px2 - self.S(30), y, self.content_bottom(py2))
         else:
             {"Check up": self.draw_checkup, "Medications": self.draw_medications,
              "Orders": self.draw_orders, "Tasks": self.draw_tasks}[self.tab](x1, x2, y)

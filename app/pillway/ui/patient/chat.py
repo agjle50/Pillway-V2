@@ -74,7 +74,8 @@ def chat_pacing(app, record, now=None):
     hidden = {m["id"] for m in new}
     shown = dict(record, messages=[m for m in record["messages"] if m["id"] not in hidden]) if hidden else record
     typing_now = now >= pace["typing_at"]
-    wake = pace["typing_at"] if not typing_now else (pace["reveal_at"] or now + 0.25)
+    check = float(getattr(get_settings().ui, "chat_reply_check_seconds", 0.1))   # is her reply back yet?
+    wake = pace["typing_at"] if not typing_now else (pace["reveal_at"] or now + check)
     return shown, typing_now, max(0.03, wake - now)
 
 
@@ -85,6 +86,8 @@ class ChatMixin:
         if job:
             self.after_cancel(job)
             self._chat_pace_job = None
+        if wake is None and self._chat_typing_shown:      # no pacing: still watch for her reply
+            wake = float(getattr(get_settings().ui, "chat_reply_check_seconds", 0.1))
         if wake is not None:          # redraw when the dots should appear / her reply should show
             self._chat_pace_job = self.after(int(wake * 1000), self._chat_pace_tick)
         self.c.create_rectangle(x1 + 1, y1 + 1, x2 - 1, y2 - 1, fill=CHAT_BG, outline="")
@@ -119,9 +122,16 @@ class ChatMixin:
         self._draw_input(x1, x2, input_y, input_h)
 
     def _chat_pace_tick(self):
+        """BUG FIX: the dots stayed up to 0.7 s after her reply was ready (nothing looked until the next
+        live-sync check). Now a tiny check runs often, and the chat is redrawn only when it matters."""
         self._chat_pace_job = None
-        if getattr(self, "chat_open", False):
-            self.render()
+        if not getattr(self, "chat_open", False):
+            return
+        if self.patient_id in self.service.busy and getattr(self, "_chat_typing_shown", False):
+            check = float(getattr(get_settings().ui, "chat_reply_check_seconds", 0.1))
+            self._chat_pace_job = self.after(round(check * 1000), self._chat_pace_tick)
+            return                    # dots already up, reply not back: nothing to redraw
+        self.render()
 
     # ---- pieces -----------------------------------------------------------------------
 

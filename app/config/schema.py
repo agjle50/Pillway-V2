@@ -81,6 +81,8 @@ SCHEMA = {
     },
     "ui": {
         "toast_seconds": (2.5, float, (0.5, 30.0)),
+        "error_toast_seconds": (6.0, float, (0.5, 60.0)),
+        "popup_backdrop_opacity": (0.35, float, (0.0, 0.9)),
         "call_notice_seconds": (6.0, float, (1.0, 60.0)),
         "animations": (True, bool, None),
         "animation_speed": (1.0, float, (0.25, 3.0)),
@@ -96,6 +98,7 @@ SCHEMA = {
         "chat_typing_words_per_second": (12.0, float, (1.0, 100.0)),
         "chat_typing_min_seconds": (1.2, float, (0.0, 10.0)),
         "chat_typing_max_seconds": (2.5, float, (0.0, 15.0)),
+        "chat_reply_check_seconds": (0.1, float, (0.03, 1.0)),
         "hover_lift": (True, bool, None),
         "hover_lift_pixels": (2.0, float, (0.0, 8.0)),
         "smooth_scrolling": (True, bool, None),
