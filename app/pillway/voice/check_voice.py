@@ -20,6 +20,32 @@ def _bad(message, fix=""):
         print(f"           Fix: {fix}")
 
 
+def voice_engine_line():
+    """Which voice Sarah really speaks with ([call] voice_engine)."""
+    from config import get_settings
+    choice = get_settings().call.voice_engine
+    return {"deepseek": "Sarah's voice: the DeepSeek voice (needs internet and the DeepSeek key; "
+                        "falls back to the Microsoft voice)",
+            "microsoft": "Sarah's voice: the Microsoft neural voice (needs internet; falls back to the "
+                         "computer's voice)"}.get(choice, "Sarah's voice: the computer's own built-in voice")
+
+
+def hearing_engine():
+    """(ok, line): what will write down the patient's words, as [call] speech_to_text_engine says."""
+    from config import get_settings
+    from . import cloudflare_speech, whisper_input
+    settings = get_settings()
+    if settings.call.speech_to_text_engine == "cloudflare":
+        missing = cloudflare_speech.missing(settings)
+        if missing:
+            return False, f"Understanding you: Cloudflare is chosen but {missing}"
+        return True, (f"Understanding you: Cloudflare '{settings.call.cloudflare_model}' (online, free "
+                      "allowance; this computer's Whisper takes over if it fails)")
+    if whisper_input.available():
+        return True, f"Understanding you: Whisper '{settings.call.whisper_model}' model on this computer"
+    return False, "Understanding you: the small Vosk model (makes more mistakes)"
+
+
 def check_voice():
     from config import get_settings
     from ..storage.paths import data_folder
@@ -31,10 +57,9 @@ def check_voice():
     print("1. Read aloud")
     command = tts.system_command("Hello, this is the Pillway read aloud test.", "en")
     result = {}
-    if command:
-        _ok(f"uses the computer's own voice ({command[0][0]})")
-    else:
-        print("  ...   no built-in voice command found, trying pyttsx3")
+    print(f"  ...   {voice_engine_line()}")
+    if not command:
+        print("  ...   no built-in voice command found (the backup voice uses pyttsx3)")
     tts.speak("Hello, this is the Pillway read aloud test.", "en",
               on_error=lambda message: result.setdefault("error", message),
               on_done=lambda: result.setdefault("done", True))
@@ -101,17 +126,18 @@ def check_voice():
         _bad(f"Vosk isn't installed ({error})", "python -m pip install -r requirements.txt")
 
     print("\n5. Which engines Sarah will actually use")
-    from . import natural_voice, whisper_input
-    if natural_voice.available():
-        _ok("Sarah's voice: natural neural voice (needs internet; falls back to the computer's voice)")
+    from . import natural_voice
+    if settings.voice_engine == "computer" or natural_voice.available():
+        _ok(voice_engine_line())
     else:
         _bad("Sarah's voice: the computer's built-in voice (sounds robotic)",
              "python -m pip install edge-tts   (and check natural_voice = true in settings.toml)")
-    if whisper_input.available():
-        _ok(f"Understanding you: Whisper '{settings.whisper_model}' model (most accurate)")
+    ok, line = hearing_engine()
+    if ok:
+        _ok(line)
     else:
-        _bad("Understanding you: the small Vosk model (makes more mistakes)",
-             "python -m pip install faster-whisper")
+        _bad(line, "add the Cloudflare lines to API_KEY.txt" if "Cloudflare" in line
+             else "python -m pip install faster-whisper")
     from config import get_settings as _gs
     ai = _gs().ai
     if ai.demo_mode or not _gs().api_key:

@@ -12,6 +12,10 @@ def use_temp_settings(demo_mode=True, **overrides):
     settings.storage.data_folder = tempfile.mkdtemp(prefix="pillway-test-")
     settings.ai.demo_mode = demo_mode
     settings.api_key = ""
+    # The owner's own choices in settings.toml / API_KEY.txt (e.g. Cloudflare speech) must never
+    # make a test talk to the internet or a real microphone: tests start from the shipped default.
+    settings.call.speech_to_text_engine = "auto"
+    settings.cloudflare_api_token = settings.cloudflare_account_id = ""
     for dotted, value in overrides.items():
         section, key = dotted.split("__")
         setattr(getattr(settings, section), key, value)

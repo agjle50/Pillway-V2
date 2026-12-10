@@ -189,3 +189,34 @@ class VoiceCheckTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VoiceCheckReportsTheRealEnginesTests(unittest.TestCase):
+    """Bug 19: with Cloudflare turned on, `--check-voice` still said Sarah understands you with
+    "Whisper 'small' model", and its read-aloud test said "uses the computer's own voice" while it
+    really spoke with the DeepSeek voice."""
+
+    def test_cloudflare_is_named_as_the_engine_that_hears_you(self):
+        from pillway.voice import check_voice
+        settings = use_temp_settings()
+        settings.call.speech_to_text_engine = "cloudflare"
+        settings.cloudflare_api_token, settings.cloudflare_account_id = "t" * 40, "a" * 32
+        ok, line = check_voice.hearing_engine()
+        self.assertTrue(ok)
+        self.assertIn("Cloudflare", line)
+        self.assertNotIn("'small'", line)
+
+    def test_cloudflare_without_its_keys_is_a_problem(self):
+        from pillway.voice import check_voice
+        settings = use_temp_settings()
+        settings.call.speech_to_text_engine = "cloudflare"
+        ok, line = check_voice.hearing_engine()
+        self.assertFalse(ok)
+
+    def test_the_voice_line_names_the_chosen_voice(self):
+        from pillway.voice import check_voice
+        settings = use_temp_settings()
+        settings.call.voice_engine = "deepseek"
+        self.assertIn("DeepSeek", check_voice.voice_engine_line())
+        settings.call.voice_engine = "computer"
+        self.assertIn("computer", check_voice.voice_engine_line())
