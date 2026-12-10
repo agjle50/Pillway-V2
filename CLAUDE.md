@@ -33,6 +33,12 @@ Code lives in `app/` (`app/pillway/...`), tests in `app/tests/` (`cd app && pyth
   "where were we" on calls; instant "Sarah is responding" (now a realistic read + typing delay);
   "it" said as "I.T."; random "how bad is it, 1 to 10?"; last words like "Take care" cut off;
   chat wheel-scroll stopping ~20 px short of the top.
+- Dec 10 (checked with live robot calls: real AI + voice, an AI-played patient, Whisper listening
+  back to Sarah's recorded audio): monthly topics ask permission first and wait; a no, a change of
+  subject or "tired/busy" lets the topic go (only its name reaches the AI); nothing new after her
+  goodbye; the goodbye says where the care plan will show up (first check-in only); one question
+  per reply; no word-for-word repeats; everyday tiredness isn't a symptom; "one moment" fillers
+  are never cut off; breaths between sentences and paragraphs on calls.
 - Reverted on purpose (PR #17 -> #18): kept-alive connections, streamed AI replies into the voice,
   early-guess fix, and a "ready step swallows the patient's news" fix (commit f3397b5). They are
   still in git history if the owner wants any back.
