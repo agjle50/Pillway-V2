@@ -298,8 +298,13 @@ call_enabled = true
 # "none"    = no microphone; the call uses the scripted demo lines.
 speech_to_text_engine = "auto"
 # ---- Cloudflare speech (only used when speech_to_text_engine = "auto") ----
-# Which Cloudflare Whisper model writes down the patient's words.
-cloudflare_model = "@cf/openai/whisper-large-v3-turbo"
+# Which Cloudflare model writes down the patient's words. Measured on this slow PC with patient lines
+# ("my sugar was 7.8", "138 over 88", "I take Metformin and Ramipril", "yeah"), same words from both:
+#   "@cf/deepgram/nova-3"                = 0.25-0.36 s a sentence (fast). Free allowance: about 20 minutes
+#                                          of the patient talking a day (473 neurons a minute), then
+#                                          $0.0052 a minute, or this PC's Whisper if you have no paid plan.
+#   "@cf/openai/whisper-large-v3-turbo"  = 1.4-3.7 s a sentence (slow), about 3.5 hours a day free.
+cloudflare_model = "@cf/deepgram/nova-3"
 # Seconds to wait for Cloudflare before using this computer's Whisper for that sentence instead.
 cloudflare_timeout_seconds = 15.0
 # Live words on screen while the patient talks. Each update is sent to Cloudflare too, so it uses up
@@ -308,6 +313,14 @@ cloudflare_live_preview = false
 # No internet or Cloudflare down: write that sentence down with this computer's Whisper instead
 # (loads it the first time, which takes a few seconds on a slow PC). false = report the problem.
 cloudflare_fallback_to_local = true
+# true = keep the connection to Cloudflare open between sentences (saves ~0.1 s each).
+cloudflare_keep_connection = true
+# No answer after this many seconds: the same sentence is sent again, the first answer wins.
+# (Only slow sentences cost twice the free allowance.) 0 = never.
+cloudflare_race_after_seconds = 1.2
+# How many sentences/early guesses may be on their way at once (the network waits, not the CPU),
+# so your final words never queue behind an out-of-date guess.
+cloudflare_parallel_requests = 3
 
 # ---- Understanding the patient (speech-to-text, Whisper engine) ----
 # Whisper model that writes down your FINAL words (downloads once):

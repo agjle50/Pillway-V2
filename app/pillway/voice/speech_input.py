@@ -258,6 +258,9 @@ class LocalSpeechInput:
             return False
         try:
             model = cloudflare_speech.make_model(settings)
+            if getattr(settings.call, "cloudflare_keep_connection", True):
+                # connect now, while Sarah says hello, so the first sentence doesn't pay for it
+                threading.Thread(target=cloudflare_speech.warm_up, daemon=True).start()
             self.active_engine = "cloudflare"
             debug_log.log("speech", "engine: Cloudflare Whisper", model=settings.call.cloudflare_model)
             whisper_input.run(self, model=model, quick_model=model, live=settings.call.cloudflare_live_preview)
