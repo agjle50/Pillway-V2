@@ -220,6 +220,10 @@
     "en": "Thank you, I've noted that for your pharmacist.",
     "fr": "Merci, je l'ai noté pour votre pharmacien."
   },
+  "care_plan_coming": {
+    "en": "Oh, and a draft of your care plan will show up in your Care plan tab in a little while, with a few daily tasks in Tasks. Your pharmacist checks it first.",
+    "fr": "Ah, et une ébauche de votre plan de soins apparaîtra dans l'onglet Plan de soins d'ici peu, avec quelques tâches quotidiennes dans Tâches. Votre pharmacien la vérifie d'abord."
+  },
   "care_plan_ready": {
     "en": "Thank you, {first_name}. Your care plan draft is ready in the Care plan tab. Your pharmacist will check it first, including the targets I suggested. I've also added a few daily tasks in Tasks; you can turn any of them off. You can keep asking me questions here any time.",
     "fr": "Merci, {first_name}. L'ébauche de votre plan de soins est prête dans l'onglet Plan de soins. Votre pharmacien va d'abord la vérifier, y compris les cibles que j'ai suggérées. J'ai aussi ajouté quelques tâches quotidiennes dans Tâches; vous pouvez désactiver celles que vous voulez. Vous pouvez continuer à me poser des questions ici en tout temps."

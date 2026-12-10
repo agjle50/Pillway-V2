@@ -575,6 +575,20 @@ switch_continuity_minutes = 15
 # herself. If she's busy asking other things, the app lets it go instead of tacking the question on
 # later "out of nowhere" (the pharmacist still sees the symptom). 0 = only right away, or never.
 symptom_followup_max_turns = 2
+# Monthly follow-up topics (fibre, foot care...): true = Sarah first ASKS if they're up for a few
+# questions about it and waits for a yes. A no, or a change of subject, means she lets it go. The
+# topic never starts in the same conversation as the check-in's goodbye: it waits for a later one.
+topic_ask_permission = true
+# After a "not now", she may offer the topic once more only after this many messages (theirs and
+# hers together), and only if the conversation comes round to it naturally.
+topic_reoffer_after_messages = 8
+# The most times she offers a topic in one conversation (the first ask included). Then she drops it
+# until the next conversation.
+topic_max_offers = 2
+# true = if Sarah's goodbye at the end of the check-in forgets to say where the care plan and tasks
+# will show up, the app adds that line (wording in data/advice.json "care_plan_coming"). On a call
+# that's the only time they hear it: the app's "your care plan is ready" note arrives after the call.
+care_plan_mention_in_goodbye = true
 
 
 # -----------------------------------------------------------------------------

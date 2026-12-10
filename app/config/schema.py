@@ -227,6 +227,10 @@ SCHEMA = {
         "welcome_back_message": (True, bool, None),
         "switch_continuity_minutes": (15, int, (0, 1440)),
         "symptom_followup_max_turns": (2, int, (0, 10)),
+        "topic_ask_permission": (True, bool, None),
+        "topic_reoffer_after_messages": (8, int, (2, 100)),
+        "topic_max_offers": (2, int, (1, 5)),
+        "care_plan_mention_in_goodbye": (True, bool, None),
     },
     "branding": {
         "app_name": ("Pillway", str, None),

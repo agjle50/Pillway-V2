@@ -50,6 +50,22 @@ def last_question(reply):
 SYMPTOM_FOLLOWUP_TURNS = 2   # Sarah's turns to ask "how bad is it?" herself before the app lets it go
 
 
+def stop_after_first_question(reply):
+    """BUG FIX: "Mind if I ask you a couple of quick things about fibre? It's good for your blood
+    sugar. What does a normal breakfast look like?" She asked permission and the first question in one
+    breath. Keep the reply up to the permission question (and what explains it), drop the next question."""
+    first = reply.find("?")
+    if first < 0:
+        return reply
+    rest = reply[first + 1:]
+    second = rest.find("?")
+    if second < 0:
+        return reply
+    breaks = list(re.finditer(r"[.!?…]\s+|\n", rest[:second]))
+    kept = reply[:first + 1] + rest[:breaks[-1].end() if breaks else 0]
+    return kept.rstrip()
+
+
 def only_a_medication_question(text, layer1, ai_says=False):
     """True when the patient asks about a medicine but mentions no symptom ("Can I take Advil with my
     ramipril?"). BUG FIX: the AI safety check calls that a possible side effect (a non-urgent concern),
@@ -793,15 +809,37 @@ class ConversationService:
                                     if f.get("details") and f.get("status") != "resolved"],
                 "already_in_questionnaire": questionnaire}
         if convo["stage"] == "done":
+            if self._after_goodbye(record):
+                # BUG FIX: "Okay." after her goodbye started a whole fibre session in the same call
+                return {**base, "session_type": "after the goodbye (the check-in finished in this conversation "
+                        "and you just said goodbye)", "remaining": [], "suggested_next": "goodbye",
+                        "already_answered": {}}
             topic = self._follow_up_topic(record)
             if topic:
                 answers = record.get("follow_up", {}).get("answers", {})
-                remaining = [{"id": q["id"], "about": topic["title_en"], "example_question": q["en"]}
+                questions = [{"id": q["id"], "about": topic["title_en"], "example_question": q["en"]}
                              for q in topic["questions"] if q["id"] not in answers]
+                permission = self._topic_permission(record)
+                extra = {}
+                if permission["status"] == "yes":
+                    remaining = questions
+                else:
+                    # BUG FIX: "mind if I ask about fibre? ... What's a normal breakfast?" in one breath.
+                    # Until they say yes, the only thing to ask is whether they're up for it.
+                    ask = {"id": "topic_permission", "about": f"whether they're up for a few quick questions "
+                           f"about {topic['title_en']} now", "example_question": f"Mind if I ask you a couple "
+                           f"of quick things about {topic['title_en'].lower()}?"}
+                    remaining = [ask] if self._may_offer_topic(record, permission) else []
+                    extra["topic_status"] = {
+                        None: "not asked yet: ask first, then wait for their answer",
+                        "asked": "you asked if they're up for it; their message is the answer",
+                        "no": "they said not now (or moved on): let the topic go"}[permission["status"]]
+                    if permission["status"] == "asked":
+                        extra["if_they_say_yes"] = questions
                 return {**base, "session_type": "monthly follow-up call (10-15 minutes, ONE topic only)",
                         "topic": {k: topic[k] for k in ("id", "title_en", "goal", "facts", "source")},
                         "remaining": remaining, "suggested_next": remaining[0]["id"] if remaining else "anything_else",
-                        "already_answered": answers}
+                        "already_answered": answers, **extra}
             return {**base, "session_type": "check-in (all monthly topics done)", "remaining": [],
                     "suggested_next": "anything_else", "already_answered": {}}
         intro = load_questions_intro()
@@ -831,6 +869,63 @@ class ConversationService:
                 "optional_if_time_allows": extras,
                 "suggested_next": remaining[0]["id"] if remaining else "anything_else",
                 "already_answered": {qid: a.get("value") for qid, a in convo["answers"].items()}}
+
+    @staticmethod
+    def _conversation_ids(record):
+        """This conversation's session ids: the current one and those it carries on from (a quick
+        switch between chat and call is the same conversation)."""
+        sessions = {s["id"]: s for s in record.get("sessions", [])}
+        ids, current = [], record["conversation"].get("session_id")
+        while current and current not in ids:
+            ids.append(current)
+            current = sessions.get(current, {}).get("continues")
+        return ids
+
+    def _after_goodbye(self, record):
+        """The check-in finished (and she said goodbye) in THIS conversation."""
+        done_in = record["conversation"].get("done_session")
+        return bool(done_in) and done_in in self._conversation_ids(record)
+
+    def _topic_permission(self, record):
+        """Whether the patient said yes to this month's topic, in this conversation. A new
+        conversation asks again."""
+        state = record.setdefault("follow_up", {"done": [], "current": None, "answers": {}})
+        ids = self._conversation_ids(record)
+        root = ids[-1] if ids else None
+        permission = state.get("permission")
+        if not permission or permission.get("conversation") != root:
+            asks = getattr(get_settings().check_ins, "topic_ask_permission", True)
+            permission = state["permission"] = {"conversation": root, "status": None if asks else "yes",
+                                                "offers": 0, "declined_at": None}
+        return permission
+
+    @staticmethod
+    def _may_offer_topic(record, permission):
+        settings = get_settings().check_ins
+        if permission["status"] == "asked":
+            return True
+        if permission["offers"] >= int(getattr(settings, "topic_max_offers", 2)):
+            return False
+        if permission["status"] == "no":
+            waited = len(record["messages"]) - (permission.get("declined_at") or 0)
+            return waited >= int(getattr(settings, "topic_reoffer_after_messages", 8))
+        return True
+
+    def _note_topic_answer(self, record, talk, heard):
+        """Their answer to "mind if I ask about fibre?", and whether she has just asked it."""
+        permission = self._topic_permission(record)
+        if permission["status"] == "asked":
+            said = next((str(item.get("value") or "").strip().lower() for item in talk.get("answered", [])
+                         if item.get("id") == "topic_permission"), "")
+            yes = said.startswith(("yes", "oui")) if said else parse.yes_no_unsure(heard) == "yes"
+            permission["status"] = "yes" if yes else "no"     # not now, maybe, a new subject: all a no
+            if not yes:
+                permission["declined_at"] = len(record["messages"])
+            debug_log.log("conversation", "topic permission", answer=permission["status"])
+        if talk.get("asking") == "topic_permission" and permission["status"] in (None, "no"):
+            permission["status"] = "asked"
+            permission["offers"] += 1
+        return permission
 
     @staticmethod
     def _follow_up_topic(record):
@@ -878,6 +973,8 @@ class ConversationService:
             talk_job = pool.submit(self.brain.converse, record, text, channel, self._checklist(record),
                                    self._facts(record))
             talk, status = talk_job.result()
+            if status == "ok" and talk and talk.get("asking") == "topic_permission" and talk.get("reply"):
+                talk["reply"] = stop_after_first_question(talk["reply"])    # ask, then WAIT for the answer
             if status == "ok" and talk and parse.is_medication_question(text):
                 talk["medication_question"] = True   # the pharmacist ALWAYS gets medication questions
             if channel == "call" and self.prepare_voice and status == "ok" and (talk or {}).get("reply"):
@@ -962,8 +1059,9 @@ class ConversationService:
                 return
 
             convo["off_topic_turns"] = convo.get("off_topic_turns", 0) + 1 if talk.get("small_talk") else 0
-            if convo["stage"] == "done":
-                self._record_follow_up(record, talk, heard)
+            if convo["stage"] == "done" and not self._after_goodbye(record):
+                if self._note_topic_answer(record, talk, heard)["status"] == "yes":
+                    self._record_follow_up(record, talk, heard)
             from .content import load as load_content
             optional = {q["id"] for q in load_content("questions")["questions"] if q.get("optional")}
             known = ({q["id"] for q in question_list(record)} | optional) if convo["stage"] != "done" else set()
@@ -1038,6 +1136,7 @@ class ConversationService:
             if not remaining and convo["stage"] in ("questions", "wrap_up") and (
                     talk.get("finished") or (nothing_else and convo.get("wrap_up_asked"))):
                 convo["stage"] = "done"
+                convo["done_session"] = convo.get("session_id")    # her goodbye ends THIS conversation
                 wants_care_plan[0] = True
             if not remaining and convo["stage"] == "wrap_up":
                 convo["wrap_up_asked"] = True     # Sarah has now asked "anything else?"
@@ -1077,6 +1176,9 @@ class ConversationService:
             convo["last_asking"] = asking if asking in known and asking not in convo["answers"] else None
             index = next((n for n, q in enumerate(questions) if q["id"] == asking), None)
             payload = question_payload(record, index, lang) if index is not None else None
+            if wants_care_plan[0] and getattr(get_settings().check_ins, "care_plan_mention_in_goodbye", True)                     and not re.search(r"care plan|plan de soins", reply, re.I):
+                # On a call this is the only time they hear it: the "your plan is ready" note comes after
+                reply += "\n\n" + advice("care_plan_coming", lang)     # own paragraph (voiced early)
             self._add_sarah(record, reply, quick=(payload or {}).get("quick"),
                             progress=(payload or {}).get("progress", ""), source="ai",
                             tier=decision["final_tier"], channel=channel)
