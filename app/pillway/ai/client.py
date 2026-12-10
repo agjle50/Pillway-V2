@@ -65,6 +65,10 @@ class AIClient:
         self.timings = []
         self.last_error = ""        # plain-English reason for the last failure (shown in the terminal)
         self._cool_until = {}       # model -> time when the AI company's "too many requests" pause ends
+        self._offline_until = 0.0   # the AI service couldn't be reached: offline replies until then
+        self._timeouts_in_a_row = 0
+        self._offline_trips = 0     # how often in a row it went offline (the pause doubles each time)
+        self._offline_notice = False
         self.unavailable_reason = ""
         self._sdk = None
         ai = self.settings.ai
@@ -137,11 +141,16 @@ class AIClient:
             from .. import debug_log
             debug_log.log("ai", f"{job} skipped: rate-limit pause, using backup lines", model=model)
             return None, UNAVAILABLE   # still inside Google's rate-limit pause: use the backup at once
+        if self.offline():
+            from .. import debug_log
+            debug_log.log("ai", f"{job} skipped: the AI couldn't be reached a moment ago, offline reply")
+            return None, UNAVAILABLE
         for attempt in range(self.settings.ai.retries + 1):
             started = time.monotonic()
             try:
                 data = parse(self._send(request, on_reply), schema)
                 self._log_timing(job, started, "ok")
+                self._timeouts_in_a_row = self._offline_trips = 0
                 return data, OK
             except InvalidAIOutput as problem:  # retry once with a firm reminder
                 self._log_timing(job, started, f"invalid JSON ({problem})")
@@ -157,10 +166,42 @@ class AIClient:
                                                f"using backup lines for {wait}s. ({text[:120]})")
                     break   # retrying straight away only makes the wait longer
                 self._report(job, started, f"{type(error).__name__}: {text[:160]}")
+                if _network_problem(error):
+                    # BUG FIX (audit B15): with the internet down every message waited 81 s (retries of
+                    # 20 s each). A network error isn't retried, and after a refused connection or two
+                    # time-outs in a row the AI is skipped for [ai] offline_cooldown_seconds.
+                    self._note_network_problem(error)
+                    break
                 if attempt >= self.settings.ai.retries or job == "call":
                     break
                 time.sleep(getattr(self.settings.ai, "retry_pause_seconds", 0.6))
         return None, UNAVAILABLE
+
+    def offline(self):
+        """True while the AI service is treated as unreachable (offline replies at once)."""
+        return time.monotonic() < self._offline_until
+
+    def take_offline_notice(self):
+        """True once each time the AI goes offline (the window shows a small note)."""
+        notice, self._offline_notice = self._offline_notice, False
+        return notice
+
+    def _note_network_problem(self, error):
+        timed_out = isinstance(error, TimeoutError) or "timeout" in type(error).__name__.lower()
+        self._timeouts_in_a_row = self._timeouts_in_a_row + 1 if timed_out else 0
+        if timed_out and self._timeouts_in_a_row < 2:
+            return            # one slow reply happens; two in a row means the connection hangs
+        cooldown = float(getattr(self.settings.ai, "offline_cooldown_seconds", 30))
+        if cooldown <= 0:
+            return
+        if not self.offline():
+            self._offline_trips += 1
+            cooldown = min(cooldown * 2 ** (self._offline_trips - 1), max(cooldown, 300))  # still down: wait longer
+            if self._offline_trips == 1:                          # say so once, not at every new pause
+                self._offline_notice = True
+            from .. import debug_log
+            debug_log.log("ai", "the AI can't be reached: offline replies for a while", seconds=cooldown)
+            self._offline_until = time.monotonic() + cooldown
 
     def _report(self, job, started, reason):
         """Always say why the AI failed (in the terminal), never showing the key."""
@@ -212,6 +253,12 @@ class AIClient:
         outcome = f"{PROVIDER_NAMES.get(self.settings.ai.provider, '')} {outcome}".strip()
         from .. import debug_log
         debug_log.log("ai", f"{job} reply", seconds=seconds, outcome=outcome)
+
+
+def _network_problem(error):
+    """The internet or the AI service can't be reached (not a bad answer or a busy server)."""
+    name = type(error).__name__.lower()
+    return isinstance(error, OSError) or "timeout" in name or "connect" in name
 
 
 def _retry_seconds(text):

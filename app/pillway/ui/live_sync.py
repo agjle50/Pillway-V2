@@ -46,6 +46,10 @@ class LiveSyncMixin:
             stamp = (self.store.stamp(), tuple(sorted(self.service.busy)))
             if getattr(self, "_unsent_chat", None):
                 self.restore_unsent_chat()    # a message that never reached Sarah goes back in the box
+            client = getattr(getattr(self.service, "brain", None), "client", None)
+            if client is not None and getattr(client, "take_offline_notice", lambda: False)():
+                from ..core.content import advice     # audit B15: say so, once, when the AI goes offline
+                self._background_errors.append(advice("ai_offline_notice", getattr(self, "lang", "en")))
             if self._background_errors:
                 error = self._background_errors.pop(0)
                 self.toast = error

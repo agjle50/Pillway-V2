@@ -376,5 +376,9 @@
   "intake_bp_flag": {
     "en": "Questionnaire: their usual blood pressure is {reading}, at or above the urgent limit. Please check in with them.",
     "fr": "Questionnaire : sa tension habituelle est de {reading}, au-dessus de la limite urgente. Veuillez faire un suivi."
+  },
+  "ai_offline_notice": {
+    "en": "Can't reach Sarah's AI right now: simple replies for a little while.",
+    "fr": "L'IA de Sarah est injoignable pour le moment : réponses simples pour un petit moment."
   }
 }

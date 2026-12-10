@@ -51,6 +51,7 @@ SCHEMA = {
         "retry_pause_seconds": (0.6, float, (0.0, 10.0)),
         "call_timeout_seconds": (10, int, (2, 60)),
         "care_plan_timeout_seconds": (60, int, (10, 300)),
+        "offline_cooldown_seconds": (30, int, (0, 600)),
         "thinking_extra_tokens": (6000, int, (0, 32000)),
         "demo_mode": (False, bool, None),
         "ai_safety_layer_enabled": (True, bool, None),

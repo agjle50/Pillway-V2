@@ -135,6 +135,11 @@ retry_pause_seconds = 0.6
 call_timeout_seconds = 10
 # The care plan is written once, after the check-in, so it may take longer.
 care_plan_timeout_seconds = 60
+# Internet down: once the AI can't be reached (refused, or timed out twice in a row), Sarah answers
+# with her simple offline replies at once for this many seconds, then tries the AI again.
+# If it is still down after that, the pause doubles each time (up to 5 minutes) until the AI answers.
+# 0 = keep trying every time (slow: each try waits timeout_seconds). Example: 30
+offline_cooldown_seconds = 30
 # When a model "thinks" (thinking_level), this many extra tokens are allowed for its thinking.
 thinking_extra_tokens = 6000
 
