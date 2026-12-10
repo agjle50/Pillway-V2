@@ -29,9 +29,11 @@
   ],
   "languages": {"en": "English", "fr": "French"},
   "take_home_sections": ["smart_goals", "targets", "every_day"],
+  "resource_sections": ["recommended", "resources"],
   "nothing_yet": {
     "findings": "Nothing measured yet: the patient hasn't finished a check-in.",
     "concerns": "No concerns raised yet.",
-    "take_home": "No care plan yet. It appears here once Sarah has drafted it."
+    "take_home": "No care plan yet. It appears here once Sarah has drafted it.",
+    "resources": "No resources yet: they come with the care plan Sarah drafts after the check-in."
   }
 }

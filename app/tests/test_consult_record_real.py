@@ -88,6 +88,13 @@ class ConsultRecordTests(unittest.TestCase):
         self.assertTrue(done["Patient information reviewed"])
         self.assertFalse(done["Follow-up booked"])
 
+    def test_resources_are_the_ones_in_the_patients_plan(self):
+        lines = consult_summary.resources(finished_record())
+        self.assertIn("Diabetes Canada", " ".join(text for _section, text in lines))
+        record = finished_record()
+        record.pop("care_plan")
+        self.assertEqual(consult_summary.resources(record), [])
+
     def test_language_shows_as_a_word(self):
         self.assertEqual(consult_summary.language_name("en"), "English")
         self.assertEqual(consult_summary.language_name("fr"), "French")

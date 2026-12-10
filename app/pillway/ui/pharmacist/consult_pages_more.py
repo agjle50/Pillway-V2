@@ -21,24 +21,19 @@ class ConsultPagesMoreMixin:
         cx = x + width / 2
         self.text(cx, y + self.S(98), message, 12, TEXT_MUTED, anchor="center")
 
-    def _draw_doctor_resources_page(self, x, y, width):
-        resources = (
-            ("Diabetes education", "General learning resources"),
-            ("Nutrition support", "Discuss with the care team"),
-            ("Glucose monitoring", "Follow the prescribed monitoring plan"),
-            ("Foot care", "Ask about screening and preventive care"),
-        )
-        gap = self.S(14)
-        card_w = (width - gap) / 2
-        card_h = self.S(96)
-        for index, (title, description) in enumerate(resources):
-            row, col = divmod(index, 2)
-            bx = x + col * (card_w + gap)
-            by = y + row * (card_h + gap)
-            self._doctor_card(bx, by, card_w, card_h, title)
-            self.c.create_text(bx + self.S(18), by + self.S(52), text=description,
-                               fill=TEXT_MUTED, anchor="nw", width=card_w - self.S(36),
-                               font=self.font(10))
+    def _draw_doctor_resources_page(self, x, y, width, record):
+        """The programs and resources in this patient's own care plan."""
+        lines = consult_summary.resources(record)
+        sections = []
+        for section, line in lines:
+            if not sections or sections[-1][0] != section:
+                sections.append((section, []))
+            sections[-1][1].append(line)
+        if not sections:
+            self._doctor_list_card(x, y, width, "Resources", [], consult_summary.nothing_yet("resources"))
+            return
+        for title, items in sections:
+            y = self._doctor_list_card(x, y, width, title, items, "") + self.S(14)
 
     def _doctor_list_card(self, x, y, width, title, items, empty, min_h=0):
         """A card that grows to fit its list; returns its bottom edge."""

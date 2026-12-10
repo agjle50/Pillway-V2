@@ -70,12 +70,12 @@ def patient_concerns(record):
     return out
 
 
-def take_home_lines(record, lang="en"):
+def take_home_lines(record, lang="en", wanted=None):
     """(section title, line) pairs from the patient's own care plan; [] when there is no plan."""
     plan = record.get("care_plan")
     if not plan or not plan.get("sections"):
         return []
-    wanted = _words()["take_home_sections"]
+    wanted = wanted or _words()["take_home_sections"]
     out = []
     for section in plan["sections"]:
         if section.get("id") not in wanted:
@@ -83,6 +83,11 @@ def take_home_lines(record, lang="en"):
         for line in plans.visible_lines(section):
             out.append((section.get(lang) or section.get("en", ""), plans.render_line(line, lang, plan)))
     return out
+
+
+def resources(record, lang="en"):
+    """(section title, line) for the programs and resources in the patient's care plan."""
+    return take_home_lines(record, lang, _words()["resource_sections"])
 
 
 def checklist(record):

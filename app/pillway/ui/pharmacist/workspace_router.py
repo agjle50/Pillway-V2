@@ -23,16 +23,16 @@ class WorkspaceRouterMixin:
         heading_y = y1 + self.S(16)
         self.text(content_x, heading_y, self.doctor_section, 23, INK, "bold")
         subtitles = {
-            "User account information": "Account details and consultation journey",
-            "Patient information": "Demographics and clinical baseline",
-            "Checklist for completeness": "Review the consultation sections and their status",
-            "Diabetes assessment": "Diabetes-specific clinical review",
-            "Pharmacist follow-up plan": "Schedule and manage follow-up calls",
-            "Resources provided": "Select and share relevant patient supports",
-            "Summary for today's discussion": "Create a clear consultation record",
-            "Referrals": "Coordinate specialty care and track outcomes",
-            "Take home summary": "Review a patient-facing summary",
-            "Final review & billing": "Confirm completion and billing details",
+            "User account information": "Contact details and where this patient is in the consultation",
+            "Patient information": "Age, measurements and conditions on file",
+            "Checklist for completeness": "What's done and what's left for this consultation",
+            "Diabetes assessment": "Diabetes details on file",
+            "Pharmacist follow-up plan": "Follow-up calls with this patient",
+            "Resources provided": "Handouts and programs to share",
+            "Summary for today's discussion": "What the patient told Sarah, in one place",
+            "Referrals": "Referrals to other care",
+            "Take home summary": "What the patient takes home: their own care plan",
+            "Final review & billing": "Sign-off and billing",
         }
         self.text(content_x, heading_y + self.S(27), subtitles.get(self.doctor_section, ""), 12, TEXT_MUTED)
         page_y = heading_y + self.S(54)
@@ -47,7 +47,7 @@ class WorkspaceRouterMixin:
         elif section == "Diabetes assessment":
             self._draw_doctor_diabetes_page(content_x, page_y, content_w, patient)
         elif section == "Resources provided":
-            self._draw_doctor_resources_page(content_x, page_y, content_w)
+            self._draw_doctor_resources_page(content_x, page_y, content_w, record)
         elif section == "Summary for today's discussion":
             self._draw_doctor_summary_page(content_x, page_y, content_w, patient)
         elif section == "Take home summary":
