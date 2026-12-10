@@ -461,7 +461,20 @@ live_transcript_every_seconds = 0.6
 
 # ---- Sarah's voice ----
 # A short breath (seconds) between paragraphs, e.g. before "Oh, and by the way...". 0 = no pause.
-pause_between_topics_seconds = 0.45
+# It's added on top of the breath she takes after every sentence (about 0.45 s, see below), so 0.3
+# gives roughly 0.75 s in all: a new paragraph sounds like a new thought.
+pause_between_topics_seconds = 0.3
+# true = DeepSeek's voice is sent a blank line after each sentence, which makes her take a real breath
+# (measured 0.44 to 0.47 s every time). Without it she sometimes ran sentences together (0.05 s).
+# Commas are left to her: extra blank lines there made her skip comma pauses altogether.
+voice_sentence_breaths = true
+# Her whole reply is voiced as one recording, so the app has to find the paragraph break in the
+# sound: it guesses where it is from the letters, then looks this far either side (seconds) for
+# her own quiet gap. If no gap is found, no pause is added (it never cuts into a word).
+paragraph_gap_search_seconds = 1.0
+# A quiet spot must last at least this long (seconds) to count as that gap. A comma's pause is
+# about 0.05 s and a full stop about 0.2 s, so 0.1 skips commas.
+paragraph_gap_min_seconds = 0.1
 # Sarah's voice (blank prefers an installed female voice; set a name to override) and speed (words per minute).
 sarah_voice = ""
 sarah_speech_rate = 165

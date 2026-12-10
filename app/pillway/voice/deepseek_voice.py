@@ -22,6 +22,7 @@ Playback uses `sounddevice`, already installed for the microphone: nothing new t
 import array
 import collections
 import json
+import re
 import threading
 import time
 import urllib.request
@@ -34,6 +35,16 @@ BYTES_PER_SECOND = SAMPLE_RATE * 2
 START_BUFFER = int(BYTES_PER_SECOND * 0.25)    # start playing once 0.25 s of audio has arrived
 PIECE_PAUSE = 0.45                # seconds of quiet between paragraphs (a natural breath)
 LANGUAGES = ("en",)                            # DeepSeek's voices don't speak French
+
+
+def with_breaths(text):
+    """The text as it's SENT to the voice: a blank line after each sentence. BUG FIX (she ran sentences
+    together, "would you say? And just so I know", measured gaps as short as 0.05 s): DeepSeek's voice
+    takes a real breath at a blank line (measured 0.44 to 0.47 s, every time). Commas are left alone:
+    blank lines after commas made her skip comma pauses altogether. [call] voice_sentence_breaths."""
+    if not getattr(get_settings().call, "voice_sentence_breaths", True):
+        return text
+    return re.sub(r"([.!?])\s+(?=\S)", "\\1\n\n", text)
 
 
 def _log(message, **details):
@@ -76,7 +87,7 @@ class VoiceStream:
     def _fetch(self):
         from ..ai.deepseek import _ssl_context
         settings = get_settings()
-        body = json.dumps({"text": self.text, "voice_id": settings.call.deepseek_voice or "stella",
+        body = json.dumps({"text": with_breaths(self.text), "voice_id": settings.call.deepseek_voice or "stella",
                            "format": "pcm", "filter_markdown": True}).encode("utf-8")
         url = getattr(settings.call, "deepseek_voice_url", "") or TTS_URL
         request = urllib.request.Request(url, data=body, method="POST", headers={
@@ -199,6 +210,46 @@ def _quiet_edges(edges, index, audio, done):
     return lead, trail or 0
 
 
+def find_pause_spot(audio, guess):
+    """BUG FIX (no breath between paragraphs): her whole reply is one recording, and at a paragraph
+    break she only leaves her normal ~0.2 s sentence gap. This finds that gap so a pause can be added
+    there: the quiet stretch (at least [call] paragraph_gap_min_seconds, so a comma's 0.05 s is
+    skipped) whose middle is nearest `guess` (a byte position), within paragraph_gap_search_seconds.
+    Returns the byte position of its middle, or None (then no pause: never cut into a word)."""
+    call = get_settings().call
+    search = int(SAMPLE_RATE * float(getattr(call, "paragraph_gap_search_seconds", 1.0)))
+    shortest = int(SAMPLE_RATE * float(getattr(call, "paragraph_gap_min_seconds", 0.1)))
+    samples = array.array("h", bytes(audio[:len(audio) // 2 * 2]))
+    centre, step = guess // 2, SAMPLE_RATE // 100                  # looked at 10 ms at a time
+    low = max(0, centre - search - shortest)
+    high = min(len(samples), centre + search + shortest)
+    best, run_start = None, None
+    for i in range(low, high + step, step):
+        block = samples[i:i + step]
+        quiet = len(block) == step and max(block) < QUIET and min(block) > -QUIET
+        if quiet and run_start is None:
+            run_start = i
+        elif not quiet and run_start is not None:
+            middle = run_start + (i - run_start) // 2
+            if i - run_start >= shortest and abs(middle - centre) <= search and \
+                    (best is None or abs(middle - centre) < abs(best - centre)):
+                best = middle
+            run_start = None
+    return None if best is None else best * 2
+
+
+def _breaks_in(text, chunks):
+    """For each voiced piece: where a new paragraph starts inside it (0..1 of its letters)."""
+    from .natural_voice import chunks_for, paragraph_starts
+    if " ".join(chunks) != " ".join(chunks_for(text, "en")):
+        return [[] for _ in chunks]
+    starts, result, at = paragraph_starts(text, "en"), [], 0
+    for chunk in chunks:                     # a break exactly between two pieces already gets a pause
+        result.append([(s - at) / max(1, len(chunk)) for s in starts if at < s < at + len(chunk)])
+        at += len(chunk) + 1
+    return result
+
+
 END_PADDING = 0.3    # seconds of silence after her last word (see speak())
 BYTES_PER_CHAR = BYTES_PER_SECOND / 14.5   # about how much audio one written letter becomes (a guess
                                            # used only while a piece is still arriving)
@@ -238,23 +289,51 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
             start = max(clock[0], time.monotonic())
             clock[0] = start + seconds
             return start + delay
+        def breathe():
+            # a short breath, so a new paragraph doesn't crash straight into the last one
+            silence = int(SAMPLE_RATE * _piece_pause())
+            heard_at(silence / SAMPLE_RATE)
+            while silence > 0 and not should_stop():    # in small steps, so a stop is instant
+                step = min(silence, SAMPLE_RATE // 20)
+                out.write(b"\x00\x00" * step)
+                silence -= step
+
+        breaks = _breaks_in(text, chunks) if _piece_pause() > 0 else [[] for _ in chunks]
+        search = int(BYTES_PER_SECOND * float(getattr(call, "paragraph_gap_search_seconds", 1.0)))
         for index, stream in enumerate(streams):          # one output stream
             position = 0
+            pending, cut = list(breaks[index]), None    # paragraph breaks inside this piece
             if index and played_any and not should_stop():
-                # a short breath between pieces (each piece is a paragraph or a sentence), so a new
-                # topic doesn't crash straight into the last one
-                silence = int(SAMPLE_RATE * _piece_pause())
-                heard_at(silence / SAMPLE_RATE)
-                while silence > 0 and not should_stop():    # in small steps, so a stop is instant
-                    step = min(silence, SAMPLE_RATE // 20)
-                    out.write(b"\x00\x00" * step)
-                    silence -= step
+                breathe()                                # between pieces (paragraphs or sentences)
             while not should_stop():
+                wait_until = None
                 with stream.changed:
                     available_bytes = len(stream.audio) - position
                     finished = stream.done.is_set()
+                    if pending and cut is None:
+                        # where the next paragraph break is, by its share of the letters. Only once the
+                        # whole recording is here: guessing its length from the letters was measured
+                        # 1.5 s off, which put the pause after the wrong comma.
+                        if finished:
+                            lead, trail = _quiet_edges(edges, index, stream.audio, True)
+                            whole = len(stream.audio)
+                            guess = int(lead + pending[0] * (whole - lead - trail)) // 2 * 2
+                            spot = find_pause_spot(stream.audio, guess)
+                            pending.pop(0)
+                            cut = spot if spot is not None and spot > position else None
+                        elif position > letters[index] * BYTES_PER_CHAR * pending[0] - search:
+                            pending.pop(0)         # she's nearly there and it's still arriving: no
+                            wait_until = True      # guessing, so no pause this time (rare)
+                if wait_until:
+                    _log("Paragraph pause skipped: the recording was still arriving")
+                if cut is not None and position >= cut:
+                    breathe()                            # her paragraph break, inside one recording
+                    cut = None
+                    continue
                 if available_bytes > 0:
                     size = min(available_bytes, 4800) // 2 * 2  # 0.1 s at a time; whole samples only
+                    if cut is not None:
+                        size = min(size, cut - position)
                     if size == 0:
                         if finished:      # BUG FIX: a stray half-sample at the end looped forever
                             break
