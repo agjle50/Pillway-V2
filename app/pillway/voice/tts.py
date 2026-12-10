@@ -259,6 +259,19 @@ def usable_voices(lang="en"):
     return [name for name in order if ok[name]()]
 
 
+def preload(lang="en"):
+    """Load the voice libraries in the background when the app starts (BUG FIX: the first call froze
+    ~1 s while the Microsoft voice library loaded). Returns the thread."""
+    def work():
+        try:
+            usable_voices(lang)
+        except Exception as error:
+            debug_log.log("voice", f"voice preload failed: {type(error).__name__}: {error}")
+    thread = threading.Thread(target=work, name="voice-preload", daemon=True)
+    thread.start()
+    return thread
+
+
 def _pyttsx3_installed():
     try:
         import pyttsx3  # noqa: F401

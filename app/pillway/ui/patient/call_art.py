@@ -106,11 +106,17 @@ def avatar(size, mouth_open=False):
         a.ellipse(box(x - 6.5, 96, x + 6.5, 112), fill=(28, 34, 74))
         a.ellipse(box(x - 2.5, 98.5, x + 1.5, 102.5), fill=(255, 255, 255))
     # cheeks
-    blush = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    # Blur only the cheek strip, not the whole 4x picture (BUG FIX: a call's first open froze ~1 s).
+    reach = int(3 * u * 4) + 2                           # how far the blur spreads, with a margin
+    left, top = int(64 * u) - reach, int(114 * u) - reach
+    blush = Image.new("RGBA", (int(136 * u) + reach - left, int(126 * u) + reach + 1 - top), (0, 0, 0, 0))
     bd = ImageDraw.Draw(blush)
     for x in (74, 126):
-        bd.ellipse(box(x - 10, 114, x + 10, 126), fill=(246, 150, 140, 110))
-    art = Image.alpha_composite(art, blush.filter(ImageFilter.GaussianBlur(3 * u)))
+        x1, y1, x2, y2 = box(x - 10, 114, x + 10, 126)
+        bd.ellipse([x1 - left, y1 - top, x2 - left, y2 - top], fill=(246, 150, 140, 110))
+    cheeks = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    cheeks.paste(blush.filter(ImageFilter.GaussianBlur(3 * u)), (left, top))
+    art = Image.alpha_composite(art, cheeks)
     a = ImageDraw.Draw(art)
     a.arc(box(94, 104, 106, 120), 300, 60, fill=skin_shade, width=int(2.6 * u))      # nose
     if mouth_open:
