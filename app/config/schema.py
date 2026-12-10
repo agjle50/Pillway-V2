@@ -170,6 +170,8 @@ SCHEMA = {
         "caption_max_words_per_second": (5.0, float, (1.0, 20.0)),
         "you_caption_words_per_second": (0.0, float, (0.0, 40.0)),
         "caption_fade_seconds": (0.1, float, (0.0, 1.0)),
+        "caption_delay_seconds": (0.0, float, (-0.5, 1.0)),
+        "deepseek_voice_one_piece": (True, bool, None),
         "screen_update_ms": (33, int, (15, 200)),
         "device_list_cache_seconds": (10.0, float, (0.0, 600.0)),
         "call_starts_check_in": (True, bool, None),

@@ -523,8 +523,13 @@ class CallAudioMixin:
         if state.get("sarah_audio"):
             reveal["played"] = True
             reveal["words"] += speed * dt
+        # BUG FIX (captions before her voice): this gave up on the voice after 2 s, but DeepSeek's
+        # voice often takes 1-2 s to start, so the words ran ahead of her. Wait as long as the voice
+        # itself waits; if it gives up, the captions read along on their own.
         elif (not state.get("speaker_enabled") or not state.get("voice")
-              or (not reveal.get("played") and now - reveal["since"] > 2.0)):
+              or (not reveal.get("played")
+                  and now - reveal["since"] > float(getattr(get_settings().call,
+                                                            "deepseek_voice_first_audio_seconds", 8)) + 0.5)):
             reveal["words"] += speed * 1.5 * dt      # no sound (or it's very late): reading pace
         if not state.get("sarah_audio"):
             state.pop("audio_started", None)

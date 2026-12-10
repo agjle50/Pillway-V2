@@ -882,7 +882,9 @@ class ConversationService:
                 talk["medication_question"] = True   # the pharmacist ALWAYS gets medication questions
             if channel == "call" and self.prepare_voice and status == "ok" and (talk or {}).get("reply"):
                 try:   # start voicing now; it is only PLAYED after the safety checks below pass
-                    self.prepare_voice(talk["reply"], record["language"])
+                    # BUG FIX: voiced as she will say it (humanize: no dashes). With the raw text, a reply
+                    # with a dash never matched what she said, so it was voiced a second time.
+                    self.prepare_voice(humanize(talk["reply"]), record["language"])
                 except Exception:
                     pass
             layer2, flag_status = flag_job.result()

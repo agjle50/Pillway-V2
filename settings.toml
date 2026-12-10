@@ -443,6 +443,10 @@ caption_max_words_per_second = 5.0
 you_caption_words_per_second = 0.0
 # How long each new caption word takes to fade in (seconds). 0 = it just appears.
 caption_fade_seconds = 0.1
+# Sarah's subtitles show each word as she says it (the silence before her first word is skipped).
+# If on your speakers they still come a bit early, raise this (e.g. 0.1 = a tenth of a second later);
+# if they come late, lower it (it can go below 0).
+caption_delay_seconds = 0.0
 # How often the call screen updates the captions and the moving bars (milliseconds). 33 = 30 times
 # a second (smooth, instant-feeling). Raise it (e.g. 75) if a very slow computer struggles.
 screen_update_ms = 33
@@ -485,6 +489,9 @@ natural_voice_one_piece_chars = 3000
 echo_tail_seconds = 0.8
 # DeepSeek's voices: "stella" (female) or "tide" (male).
 deepseek_voice = "stella"
+# true = Sarah's whole reply is voiced in ONE go, so it's one voice throughout. (Each request is voiced
+# afresh and can sound a bit different: in two parts, her accent could change halfway through a reply.)
+deepseek_voice_one_piece = true
 # Natural voice: a lifelike Microsoft neural voice (needs internet and `pip install edge-tts`).
 # Without internet Sarah automatically uses the computer's own voice instead.
 # Note: Sarah's reply text is sent to Microsoft's speech service to be voiced.
