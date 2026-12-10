@@ -310,6 +310,14 @@
     "en": "No problem at all! Anything else I can help you with today, or anything on your mind?",
     "fr": "Aucun problème! Est-ce que je peux vous aider avec autre chose aujourd'hui, ou quelque chose vous préoccupe?"
   },
+  "after_check_in_no": {
+    "en": "No worries at all! Whenever you feel like doing those questions, just tell me. Anything else on your mind?",
+    "fr": "Aucun souci! Quand vous aurez envie de faire ces questions, dites-le-moi, tout simplement. Autre chose qui vous préoccupe?"
+  },
+  "welcome_back_after_no": {
+    "en": "Hey {first_name}, good to hear from you! What's up?",
+    "fr": "Bonjour {first_name}, contente d'avoir de vos nouvelles! Qu'est-ce qui se passe?"
+  },
   "symptom_followup_ask": {
     "en": "Oh, sorry to hear that. How bad is it, like from 1 to 10? And is it getting better or worse?",
     "fr": "Oh, désolée d'entendre ça. C'est à quel point, sur 10? Et est-ce que ça s'améliore ou ça empire?"

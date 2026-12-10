@@ -50,3 +50,7 @@ Code lives in `app/` (`app/pillway/...`), tests in `app/tests/` (`cd app && pyth
 - Dec 10: streamed call replies are back, small: the AI's answer is streamed and her voice starts
   being made once her words ("reply") are complete, before the AI's notes ([ai] stream_call_replies;
   still only played after the safety checks). Live call: voice start 1.2 s -> 0.9-1.0 s.
+- Dec 10: a no to the check-in is remembered ("No, I don't want to." wasn't heard as a no before, so
+  she kept offering and took "okayokay" as a yes). For the rest of that conversation she leaves the 12
+  questions alone; the patient can just ask for them, or stop half way. She offers again only in a
+  conversation [check_ins] check_in_ask_again_hours (12) after the no.

@@ -136,9 +136,13 @@ def plan_turn(record, text, alert=None):
 def _plan_ready(record, text, plan, lang):
     """Sarah asked how they are and if now is a good time for the check-in. Only a yes starts it."""
     convo = record["conversation"]
-    if parse.not_now(text):
-        plan.update(stage_after="ready", ai_role=None, advice_key="check_in_later")
+    if parse.not_now(text) or parse.yes_no_unsure(text) == "no":     # "No, I don't want to." is a no too
+        plan.update(stage_after="ready", ai_role=None, advice_key="after_check_in_no", check_in_no=True)
         return plan
+    if convo.get("check_in_declined") and parse.yes_no_unsure(text) != "yes":
+        plan.update(stage_after="ready", ai_role="free")          # after a no, only THEIR yes starts it
+        return plan
+    convo.pop("check_in_declined", None)
     resume = convo.pop("ready_resume", None)
     intro = load("questions")["intro"]
     if resume in ("questions", "wrap_up"):
