@@ -987,5 +987,35 @@
       "occupé",
       "occupée"
     ]
+  },
+  "after_urgent": {
+    "_about": "What the AI is told for the rest of a conversation after something urgent came up (not said word for word). Keys: crisis (thoughts of self-harm), poison (too much medicine), urgent (anything else urgent).",
+    "crisis": "a moment ago they told you about thoughts of ending their life or hurting themselves (you gave them 988 and 911, and their pharmacist knows). Stay warm and with them: ask gently how they're doing right now, listen, no health questions or check-in questions. If it comes up again, remind them they can call or text 988 any time, and 911 if they're in danger.",
+    "poison": "a moment ago they said they took too much of a medicine (you gave them the Poison Centre number, and their pharmacist knows). Gently check how they feel now and whether they called; no check-in questions.",
+    "urgent": "a moment ago they told you about something urgent (it's with their pharmacist now). Gently check how they're doing; no check-in questions."
+  },
+  "call_fillers": {
+    "_about": "On a call, words made ONLY of these are the patient thinking (\"um\"), not saying more: they never drop Sarah's ready answer.",
+    "words": [
+      "um",
+      "umm",
+      "uh",
+      "uhh",
+      "er",
+      "erm",
+      "hmm",
+      "hm",
+      "mm",
+      "mmm",
+      "mhm",
+      "mm hmm",
+      "mm-hmm",
+      "uh huh",
+      "ah",
+      "oh",
+      "euh",
+      "bah",
+      "ben"
+    ]
   }
 }

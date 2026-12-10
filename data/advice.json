@@ -51,7 +51,10 @@
     "en": "That's a great question for your pharmacist, I've sent it to them.",
     "fr": "C'est une excellente question pour votre pharmacien, je la lui ai transmise."
   },
-  "low_sugar_first_aid": {"en": "If you can, have some fast sugar right now: about 15 g, like three-quarters of a cup of juice or regular pop, or 4 glucose tablets. Then check again in 15 minutes, and if it's still low, have another 15 g.", "fr": "Si vous le pouvez, prenez du sucre rapide tout de suite : environ 15 g, comme trois quarts de tasse de jus ou de boisson gazeuse ordinaire, ou 4 comprimés de glucose. Vérifiez de nouveau dans 15 minutes et, si c'est encore bas, reprenez 15 g."},
+  "low_sugar_first_aid": {
+    "en": "If you can, have some fast sugar right now: about 15 g, like three-quarters of a cup of juice or regular pop, or 4 glucose tablets. Then check again in 15 minutes, and if it's still low, have another 15 g.",
+    "fr": "Si vous le pouvez, prenez du sucre rapide tout de suite : environ 15 g, comme trois quarts de tasse de jus ou de boisson gazeuse ordinaire, ou 4 comprimés de glucose. Vérifiez de nouveau dans 15 minutes et, si c'est encore bas, reprenez 15 g."
+  },
   "tier1_suffix": {
     "en": "And if you start feeling really unwell, call 911 or go to the nearest emergency department.",
     "fr": "Et si vous commencez à vous sentir vraiment mal, appelez le 911 ou allez à l'urgence la plus proche."
@@ -361,5 +364,29 @@
   "switched_to_call_fresh": {
     "en": "Hi, it's Sarah! Nice to hear you.",
     "fr": "Allô, c'est Sarah! Contente de vous entendre."
+  },
+  "crisis_support": {
+    "en": "I'm really glad you told me, and I'm sorry it feels this heavy right now. You don't have to carry it alone: you can call or text 988 any time, day or night, and talk to someone who's trained to help. If you might act on these thoughts, or you're in danger right now, please call 911. I've also let your pharmacist know, so they can check in on you.",
+    "fr": "Je suis vraiment contente que vous me l'ayez dit, et je suis désolée que ce soit si lourd en ce moment. Vous n'avez pas à porter ça seul : vous pouvez appeler ou texter le 988 à tout moment, jour et nuit, pour parler à quelqu'un formé pour aider. Si vous risquez de passer à l'acte, ou si vous êtes en danger maintenant, appelez le 911. J'ai aussi prévenu votre pharmacien, pour qu'il prenne de vos nouvelles."
+  },
+  "poison_centre": {
+    "en": "Please call the Ontario Poison Centre now at 1-800-268-9017. It's free, open day and night, and they'll tell you exactly what to do.",
+    "fr": "Appelez maintenant le Centre antipoison de l'Ontario au 1-800-268-9017. C'est gratuit, ouvert jour et nuit, et on vous dira exactement quoi faire."
+  },
+  "intake_bp_flag": {
+    "en": "Questionnaire: their usual blood pressure is {reading}, at or above the urgent limit. Please check in with them.",
+    "fr": "Questionnaire : sa tension habituelle est de {reading}, au-dessus de la limite urgente. Veuillez faire un suivi."
+  },
+  "ai_offline_notice": {
+    "en": "Can't reach Sarah's AI right now: simple replies for a little while.",
+    "fr": "L'IA de Sarah est injoignable pour le moment : réponses simples pour un petit moment."
+  },
+  "message_cut": {
+    "en": "That's a long one! I sent Sarah the first {chars} characters.",
+    "fr": "C'est long! J'ai envoyé à Sarah les {chars} premiers caractères."
+  },
+  "wait_for_sarah": {
+    "en": "Sarah is still answering: your reply is in the box, send it in a moment.",
+    "fr": "Sarah répond encore : votre réponse est dans la boîte, envoyez-la dans un instant."
   }
 }

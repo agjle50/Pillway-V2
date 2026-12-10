@@ -57,7 +57,9 @@ def build(record, plan, ai_result, flag_decision=None, ask_specifics=False):
         statements.append({"issue": issue["issue"], "reason": issue["reason"], "statement": statement})
         if not (side_effect_said and "side effect" in issue["issue"]):  # already said above; still saved
             parts.append(statement)
-    if (ai_result or {}).get("medication_question"):
+    if (ai_result or {}).get("medication_question") and not _mentions_pharmacist(parts):
+        # BUG FIX (audit S7): "I've let your pharmacist know" AND a tacked-on "That's a great
+        # question for your pharmacist, I've sent it to them." Said once.
         parts.append(advice("medication_question", lang))
     if flag_decision and flag_decision.get("final_tier") == 2 and not side_effect_said:
         parts.append(advice("tier2_suffix", lang))
@@ -70,7 +72,7 @@ def build(record, plan, ai_result, flag_decision=None, ask_specifics=False):
     return _join(parts), statements, problems
 
 
-def build_tier1(record, flag_decision, possible_issues=()):
+def build_tier1(record, flag_decision, possible_issues=(), care=None):
     """The urgent reply, said as ONE person: "sent it to your pharmacist", one short question, 911 line.
 
     BUG FIX ("two Sarahs"): it used to glue five blocks together, including the AI's note for the
@@ -82,7 +84,11 @@ def build_tier1(record, flag_decision, possible_issues=()):
     statements = [{"issue": issue["issue"], "reason": issue["reason"],
                    "statement": advice("possible_issue", lang, issue=issue["issue"], reason=issue["reason"])}
                   for issue in list(possible_issues)[:1]]
+    if care == "crisis":     # thoughts of self-harm: 988 and 911, warmly, and nothing else (audit S1)
+        return advice("crisis_support", lang), statements
     parts = [advice("tier1_intro", lang)]
+    if care == "poison":     # too much medicine: the Poison Centre knows what to do (audit S3)
+        parts.append(advice("poison_centre", lang))
     ask = (flag_decision.get("ask_next") or "").strip()
     if flag_decision.get("low_sugar"):
         # BUG FIX: a low sugar only got "check your sugar"; it needs treating right now. And when the
@@ -97,6 +103,11 @@ def build_tier1(record, flag_decision, possible_issues=()):
             parts.append(ask)
     parts.append(advice("tier1_suffix", lang))
     return _join(parts), statements
+
+
+def _mentions_pharmacist(parts):
+    text = " ".join(str(p) for p in parts).lower()
+    return "pharmacist" in text or "pharmacien" in text
 
 
 def _join(parts):

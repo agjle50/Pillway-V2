@@ -18,7 +18,9 @@ class Layer1Tests(unittest.TestCase):
         for rule in load_buzzwords()["tier1"]:
             for phrase in rule["phrases"]:
                 with self.subTest(phrase=phrase):
-                    self.assertEqual(check_message(f"Today I noticed {phrase}.").tier, 1)
+                    # a rule with requires_any only counts with one of those words in the sentence
+                    extra = f" {rule['requires_any'][0]}" if rule.get("requires_any") else ""
+                    self.assertEqual(check_message(f"Today I noticed {phrase}{extra}.").tier, 1)
 
     def test_demo_foot_message_is_urgent(self):
         result = check_message("I have a sore on my foot that won't heal and my toes feel numb")

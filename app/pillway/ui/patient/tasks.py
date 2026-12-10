@@ -105,7 +105,9 @@ class TasksMixin:
         starting_x = current_x[0]
         radius = (track_y2 - track_y1) / 2
         target_x = track_x2 - radius if is_on else track_x1 + radius
-        start_color = self.c.itemcget(track_items[0], "fill")
+        # BUG FIX (audit B2, owner's log Dec 9): the track is drawn as a picture, which has no "fill"
+        # (TclError: unknown option "-fill"), so the switch never moved. It starts from the old state.
+        start_color = TOGGLE_OFF if is_on else RED
         target_color = RED if is_on else TOGGLE_OFF
         started = time.monotonic()
 

@@ -46,6 +46,10 @@ class LiveSyncMixin:
             stamp = (self.store.stamp(), tuple(sorted(self.service.busy)))
             if getattr(self, "_unsent_chat", None):
                 self.restore_unsent_chat()    # a message that never reached Sarah goes back in the box
+            client = getattr(getattr(self.service, "brain", None), "client", None)
+            if client is not None and getattr(client, "take_offline_notice", lambda: False)():
+                from ..core.content import advice     # audit B15: say so, once, when the AI goes offline
+                self._background_errors.append(advice("ai_offline_notice", getattr(self, "lang", "en")))
             if self._background_errors:
                 error = self._background_errors.pop(0)
                 self.toast = error
@@ -58,6 +62,13 @@ class LiveSyncMixin:
                 self._background_done = False
                 first = self._last_stamp is None
                 self._last_stamp = stamp
+                if self.role == "patient" and not first and getattr(self, "patient_id", None):
+                    # the patient asked Sarah to switch language (audit C5): the whole window follows,
+                    # the same as pressing the language button (call voice, chat translation)
+                    stored = self.store.load(self.patient_id).get("language", self.lang)
+                    if stored != self.lang and hasattr(self, "set_language"):
+                        self.set_language(stored)
+                        return
                 if not first and not self._user_is_typing_elsewhere():
                     self.render()
         finally:

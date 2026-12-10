@@ -115,7 +115,7 @@ class Settings(SimpleNamespace):
         return candidate if candidate.is_absolute() else self.root / candidate
 
     def masked_key(self):
-        return f"…{self.api_key[-4:]}" if self.api_key else "(none)"
+        return f"...{self.api_key[-4:]}" if self.api_key else "(none)"   # plain dots: any console shows them (audit B7)
 
     def __repr__(self):
         return f"Settings(root={self.root}, key={self.masked_key()})"

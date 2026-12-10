@@ -191,6 +191,13 @@ def load_questions_intro():
 from .safety_rules import check_message
 
 
+def _after_urgent_words(care):
+    """The AI's guidance after something urgent (data/word_lists.json "after_urgent")."""
+    from .content import load
+    words = load("word_lists").get("after_urgent", {})
+    return words.get(care) or words.get("urgent", "")
+
+
 class ConversationService:
     def __init__(self, store=None, brain=None):
         self.store = store or PatientStore()
@@ -252,6 +259,7 @@ class ConversationService:
             return self.store.load(patient_id), errors
         record = self.store.update(patient_id, lambda r: intake.apply(r, clean))
         audit_log.record("intake_questionnaire", patient_id, shared_weight=clean.get("shared_weight"))
+        record = self._flag_intake_blood_pressure(patient_id, record, clean)
         profile = record["health_profile"]
         debug_log.log("intake", "questionnaire saved", patient=patient_id,
                       answered=",".join(k for k in clean if k != "shared_weight"))
@@ -259,6 +267,25 @@ class ConversationService:
                       areas=[a["area"] for a in profile["areas_to_explore"]] or "none",
                       not_shared=len(profile["not_shared"]))
         return record, {}
+
+    def _flag_intake_blood_pressure(self, patient_id, record, clean):
+        """BUG FIX (audit S6): a questionnaire average of 185/115 was saved with no alert, although
+        the app's own urgent limit ([safety] bp_systolic_urgent / bp_diastolic_urgent) is 180/110."""
+        systolic, diastolic = clean.get("bp_systolic"), clean.get("bp_diastolic")
+        limits = get_settings().safety
+        if not systolic or (systolic < limits.bp_systolic_urgent and diastolic < limits.bp_diastolic_urgent):
+            return record
+
+        def change(record):
+            text = advice("intake_bp_flag", "en", reading=f"{systolic}/{diastolic}")
+            message = {"id": new_id("intake"), "text": text, "time": now_iso()}
+            layer1 = check_message(f"{systolic}/{diastolic}")
+            decision = flagging.decide(layer1, None, "disabled")
+            decision.update(final_tier=1, colour="red", reason=text)
+            flagging.apply_flag(record, message, decision, layer1, None, source="questionnaire")
+        debug_log.log("intake", "questionnaire blood pressure at the urgent limit: flagged",
+                      reading=f"{systolic}/{diastolic}")
+        return self.store.update(patient_id, change)
 
     def refine_health_profile(self, patient_id):
         """Ask the AI for extra areas to explore (live AI only). Safe to run in the background."""
@@ -351,6 +378,8 @@ class ConversationService:
                     and getattr(get_settings().check_ins, "resume_unfinished_check_in", True)):
                 if not welcome:
                     return   # already welcomed: her question is still on screen, nothing new to say
+                if self._check_in_declined(record) and self._after_urgent(record):
+                    return   # paused because of something urgent: no cheerful "welcome back" line
                 if self._check_in_declined(record):
                     # they said no a little while ago: just hello, the questions wait until they ask
                     first = record.get("profile", {}).get("first_name", "")
@@ -422,8 +451,10 @@ class ConversationService:
         declined = record["conversation"].get("check_in_declined")
         if not declined:
             return False
-        if declined.get("conversation") in self._conversation_ids(record):
+        if self._same_conversation(record, declined.get("conversation")):
             return True
+        if declined.get("reason") == "urgent":   # paused because of an urgent message: this conversation only
+            return False
         hours = float(getattr(get_settings().check_ins, "check_in_ask_again_hours", 12))
         try:
             since = datetime.now().astimezone() - datetime.fromisoformat(declined["time"])
@@ -445,6 +476,30 @@ class ConversationService:
         if stage != "ready" or talk.get("asking") or self._check_in_declined(record):
             return False
         return parse.not_now(heard) or parse.yes_no_unsure(heard) == "no"
+
+    def _pause_check_in(self, record, care=None):
+        """BUG FIX (audit S4): after an urgent message the next "ok" went straight back to "has anything
+        changed since that questionnaire?". The check-in now waits for the rest of this conversation
+        (the patient can still ask for it), and the AI is told to check how they're doing instead."""
+        convo = record["conversation"]
+        ids = self._conversation_ids(record)
+        convo["after_urgent"] = {"conversation": ids[-1] if ids else None, "care": care or "urgent"}
+        # Only where the AI writes the conversation (the scripted check-in without the AI asks its fixed
+        # questions after the details), except after thoughts of self-harm: then never.
+        if not self._natural_mode(record) and care != "crisis":
+            return
+        if convo["stage"] in ("ready", "changes", "changes_detail", "questions", "wrap_up"):
+            if not self._check_in_declined(record):
+                self._note_check_in_no(record)
+                convo["check_in_declined"]["reason"] = "urgent"
+            debug_log.log("checkin", "something urgent came up: the check-in waits", care=care or "urgent")
+
+    def _after_urgent(self, record):
+        """What came up urgently earlier in THIS conversation ("crisis", "poison", "urgent") or None."""
+        note = record["conversation"].get("after_urgent")
+        if note and self._same_conversation(record, note.get("conversation")):
+            return note.get("care") or "urgent"
+        return None
 
     def _note_check_in_no(self, record):
         """Remember the no. A later yes picks up where they stopped (see _resume_check_in)."""
@@ -585,8 +640,9 @@ class ConversationService:
 
     def handle_message(self, patient_id, text, channel="chat", on_update=None):
         """Process one patient message. Blocking (call it from a worker thread)."""
-        text = (text or "").strip()
+        text = (text or "").strip()[:int(getattr(get_settings().patient, "max_message_chars", 2000))].strip()
         if not text:
+            self.busy.discard(patient_id)   # BUG FIX (audit B1): the window set busy; nothing will clear it
             return None
         started = time.monotonic()
         self.busy.add(patient_id)
@@ -606,8 +662,23 @@ class ConversationService:
             if get_settings().dev.dev_mode:
                 print(f"[timing] reply for {patient_id} in {self.timings[-1]}s")
 
+    @staticmethod
+    def asked_for_language(text):
+        """"fr" / "en" when the patient asks to carry on in that language, else None."""
+        low = (text or "").lower().replace("\u2019", "'")
+        for lang, key in (("fr", "asks_for_french"), ("en", "asks_for_english")):
+            if keyword_pattern(key).search(low):
+                return lang
+        return None
+
     def _handle(self, patient_id, text, channel, on_update, started):
         record = self.store.load(patient_id)
+        wanted = self.asked_for_language(text)
+        if wanted and wanted != record.get("language"):
+            # BUG FIX (audit C5): "Can I continue in French?" got "I can only keep going in English
+            # here". It switches the language (like the language button); this reply is in French.
+            record = self.set_language(patient_id, wanted)
+            debug_log.log("chat", "the patient asked to switch language", lang=wanted)
         layer1 = check_message(text, extra_words=record.get("custom_flag_words", []))
         # emergency (call 911) | flag_now | follow_up (ask how bad first) | None. See core/flag_policy.py
         policy = flag_policy.classify(layer1, text)
@@ -721,6 +792,9 @@ class ConversationService:
         """Possible emergency: tell the patient to call 911 at once. It is ALSO put on the pharmacist's
         dashboard as an urgent flag, so they know and can check on the patient afterwards."""
         topic = flag_policy.emergency_topic(layer1) or (layer2 or {}).get("topic") or "possible emergency"
+        care = flag_policy.special_care(layer1, layer2)
+        if care == "crisis":
+            topic = next((m.topic for m in layer1.matches if not m.negated and m.tier == 1), None) or topic
 
         def change(record):
             record.setdefault("emergency_log", []).append({"time": now_iso(), "message_id": message_id,
@@ -742,7 +816,11 @@ class ConversationService:
                     message.update(tier=1, flag_id=flag["id"])
             for key in ("symptom_check", "symptom_resume", "symptom_result"):
                 record["conversation"].pop(key, None)
-            self._add_sarah(record, advice("emergency", record["language"]), source="code", channel=channel)
+            self._pause_check_in(record, care)
+            # BUG FIX (audit S1): thoughts of self-harm got the generic "your pharmacist will get back
+            # to you" line. They get a warm reply with 988 (call or text) and 911, said by code.
+            line = advice("crisis_support" if care == "crisis" else "emergency", record["language"])
+            self._add_sarah(record, line, source="code", channel=channel)
         audit_log.record("emergency_advice", patient_id, topic=topic, message_id=message_id)
         return self.store.update(patient_id, change)
 
@@ -779,7 +857,9 @@ class ConversationService:
                 self._apply_summary_updates(record, plan)
                 convo["stage"] = plan["stage_after"]
                 resume = plan["next_question"]
-            reply, statements = reply_builder.build_tier1(record, decision, demo_issues)
+            reply, statements = reply_builder.build_tier1(record, decision, demo_issues,
+                                                          care=flag_policy.special_care(layer1))
+            self._pause_check_in(record, flag_policy.special_care(layer1))
             flag_id = next(m["flag_id"] for m in record["messages"] if m["id"] == message_id)
             convo["pending_flag_followup"] = {"flag_id": flag_id, "resume": resume}
             self._save_issues(record, statements, message_id)
@@ -965,6 +1045,13 @@ class ConversationService:
         answered = sum(1 for q in all_questions if q["id"] in convo["answers"])
         if self._check_in_declined(record):
             first = [item for item in remaining if item["id"] != "ready"][:1]
+            urgent = self._after_urgent(record)
+            if urgent:
+                return {**base, "session_type": "just talking: " + _after_urgent_words(urgent),
+                        "remaining": [], "suggested_next": "how_they_are_now", "already_answered": {},
+                        "check_in_status": "paused because of what they told you. Only if THEY ask to do the "
+                        "questions, report {\"id\": \"ready\", \"value\": \"yes\"} in answered and ease into it",
+                        "if_they_ask_for_it": first}
             return {**base, "session_type": "just talking (they said no to the check-in questions for now: "
                     "don't bring them up, hint at them or ask any of them)",
                     "remaining": [], "suggested_next": "anything_else", "already_answered": {},
@@ -998,6 +1085,41 @@ class ConversationService:
         return None
 
     @staticmethod
+    def _drop_repeated_question(record, reply):
+        """BUG FIX (audit C1, C2): "Anything else on your mind?" ended every reply (4 times in a row),
+        and "any beans, lentils, oats?" was asked twice in a row. The question her reply ends on is
+        dropped when she asked (nearly) the same one in her last 2 replies, or any "anything else?"
+        in her last 4. Never leaves the reply empty."""
+        from difflib import SequenceMatcher
+        limit = float(getattr(get_settings().ai, "question_repeat_similarity", 0.8))
+        if limit >= 1 or not reply or not reply.rstrip().endswith("?"):
+            return reply
+        parts = re.split(r"(?<=[.!?])\s+", reply.rstrip())
+        question, before = parts[-1], " ".join(parts[:-1]).strip()
+        if not before:
+            return reply
+
+        def plain(text):
+            return re.sub(r"\W+", " ", text.lower()).strip()
+
+        def questions(text):
+            return [q for q in re.split(r"(?<=[.!?])\s+", str(text)) if q.rstrip().endswith("?")]
+        earlier = [m for m in record["messages"] if m["role"] == "sarah" and not m.get("unsaid")]
+        anything_else = keyword_pattern("anything_else_question")
+        repeated = anything_else.search(question) and any(
+            anything_else.search(q) for m in earlier[-4:] for q in questions(m["text"]))
+        patient = [m["text"] for m in record["messages"] if m["role"] == "patient"][-1:]
+        asked_again = bool(patient) and parse.is_non_answer(patient[0])   # "sorry?": asking again is right
+        repeated = repeated or (not asked_again and any(
+            SequenceMatcher(None, plain(question), plain(q)).ratio() >= limit
+            for m in earlier[-2:] for q in questions(m["text"])))
+        if not repeated:
+            return reply
+        debug_log.log("ai", "dropped a question she just asked", question=debug_log.snippet(question))
+        cut = reply.rstrip()[:len(reply.rstrip()) - len(question)].rstrip()
+        return cut or reply
+
+    @staticmethod
     def _conversation_ids(record):
         """This conversation's session ids: the current one and those it carries on from (a quick
         switch between chat and call is the same conversation)."""
@@ -1007,6 +1129,11 @@ class ConversationService:
             ids.append(current)
             current = sessions.get(current, {}).get("continues")
         return ids
+
+    def _same_conversation(self, record, session_id):
+        """session_id belongs to this conversation (also when no session was ever started)."""
+        ids = self._conversation_ids(record)
+        return session_id in ids if ids else not session_id
 
     def _after_goodbye(self, record):
         """The check-in finished (and she said goodbye) in THIS conversation."""
@@ -1215,7 +1342,10 @@ class ConversationService:
             else:
                 flagging.apply_flag(record, message, decision, layer1, layer2, source=channel)  # audit only
             if flag and flag["tier"] == 1 and not followup_flag_id:  # the AI safety check found something urgent
-                reply, statements = reply_builder.build_tier1(record, decision, talk.get("possible_issues", []))
+                care = flag_policy.special_care(layer1, layer2)
+                reply, statements = reply_builder.build_tier1(record, decision, talk.get("possible_issues", []),
+                                                              care=care)
+                self._pause_check_in(record, care)
                 convo["pending_flag_followup"] = {"flag_id": flag["id"], "resume": None}
                 self._save_issues(record, statements, message_id)
                 self._add_sarah(record, reply, tier=1, source="code", channel=channel)
@@ -1312,7 +1442,7 @@ class ConversationService:
             if not remaining and convo["stage"] == "wrap_up":
                 convo["wrap_up_asked"] = True     # Sarah has now asked "anything else?"
 
-            reply = talk["reply"]
+            reply = self._drop_repeated_question(record, talk["reply"])
             if talk.get("medication_question"):
                 record["pharmacist_requests"].append({"id": new_id("req"), "time": now_iso(), "status": "open",
                                                       "reason": "Medication question: " + heard[:140]})
@@ -1471,7 +1601,10 @@ class ConversationService:
             hold = bool(gated and check and not check.get("asked") and not ask_specifics
                         and not self._natural_mode(record))
             if flag and flag["tier"] == 1:  # the AI found something urgent the word list missed
-                reply, statements = reply_builder.build_tier1(record, decision, ai_result.get("possible_issues", []))
+                care = flag_policy.special_care(layer1, layer2)
+                reply, statements = reply_builder.build_tier1(record, decision, ai_result.get("possible_issues", []),
+                                                              care=care)
+                self._pause_check_in(record, care)
                 problems, ask_specifics = [], True
             else:   # when Sarah asks "how bad is it?", the next check-in question waits for the answer
                 reply, statements, problems = reply_builder.build(

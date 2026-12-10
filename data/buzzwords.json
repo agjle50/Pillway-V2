@@ -197,6 +197,86 @@
         "throat swelling"
       ],
       "ask_next": "Is this happening right now? If yes, call 911 now."
+    },
+    {
+      "topic": "thoughts of self-harm",
+      "phrases": [
+        "end it all",
+        "ending it all",
+        "kill myself",
+        "killing myself",
+        "suicide",
+        "suicidal",
+        "want to die",
+        "wanna die",
+        "wish i was dead",
+        "wish i were dead",
+        "better off dead",
+        "no point living",
+        "no point in living",
+        "no reason to live",
+        "hurt myself",
+        "hurting myself",
+        "harm myself",
+        "harming myself",
+        "self harm",
+        "self-harm",
+        "end my life",
+        "take my life",
+        "don't want to live",
+        "don't want to be alive",
+        "me suicider",
+        "me tuer",
+        "envie de mourir",
+        "veux mourir",
+        "en finir",
+        "me faire du mal",
+        "plus envie de vivre"
+      ],
+      "ask_next": ""
+    },
+    {
+      "topic": "took too much medicine",
+      "phrases": [
+        "overdose",
+        "overdosed",
+        "too many pills",
+        "too many tablets",
+        "took too much",
+        "taken too much",
+        "double dose",
+        "doubled my dose",
+        "double dosed",
+        "extra dose",
+        "whole bottle",
+        "surdose",
+        "trop de comprimés",
+        "trop de pilules",
+        "double dose"
+      ],
+      "ask_next": "When did you take it, and how are you feeling right now?"
+    },
+    {
+      "topic": "took too much medicine",
+      "phrases": [
+        "by mistake",
+        "by accident",
+        "accidentally",
+        "par erreur",
+        "par accident"
+      ],
+      "requires_any": [
+        "instead of",
+        "too many",
+        "too much",
+        "extra",
+        "double",
+        "twice",
+        "all of",
+        "au lieu de",
+        "trop"
+      ],
+      "ask_next": "When did you take it, and how are you feeling right now?"
     }
   ],
   "tier2": [
@@ -291,7 +371,34 @@
         "always tired",
         "weak"
       ],
-      "ask_next": "Since when have you felt this tired? Is it getting worse?"
+      "ask_next": "Since when have you felt this tired? Is it getting worse?",
+      "unless_any": [
+        "after work",
+        "from work",
+        "at work",
+        "work long",
+        "long shift",
+        "long shifts",
+        "my shift",
+        "shifts",
+        "long day",
+        "busy day",
+        "busy week",
+        "get home",
+        "the kids",
+        "kids were",
+        "didn't sleep",
+        "did not sleep",
+        "bad night",
+        "slept badly",
+        "up all night",
+        "late night",
+        "after the gym",
+        "workout",
+        "après le travail",
+        "longue journée",
+        "pas dormi"
+      ]
     },
     {
       "topic": "vision changes",
@@ -667,7 +774,9 @@
   },
   "flag_policy": {
     "_about": "WHEN A MESSAGE GOES TO THE PHARMACIST (edit freely). emergency_topics: Sarah tells the patient to call 911 now (the pharmacist also sees it as an urgent flag). Everything on the tier1 (urgent) list is flagged to the pharmacist at once, and so is anything in flag_at_once_topics (feet; words a pharmacist added for one patient). urgent_words: if the patient's message contains one, it is flagged at once. Everything else that sounds like a symptom (tier2) is NOT flagged straight away: Sarah asks how bad it is first, and flags it only if the answer contains one of serious_follow_up_words (or a pain score of 7/10 or more). Topic names must match the 'topic' of an entry in tier1/tier2 above.",
-    "low_sugar_topics": ["possible low blood sugar"],
+    "low_sugar_topics": [
+      "possible low blood sugar"
+    ],
     "emergency_topics": [
       "chest pain",
       "signs of stroke",
@@ -679,7 +788,8 @@
     ],
     "flag_at_once_topics": [
       "foot wound or sore",
-      "numb feet"
+      "numb feet",
+      "pharmacist watch word"
     ],
     "urgent_words": [
       "urgent",
@@ -736,6 +846,48 @@
       "depuis des jours",
       "vision floue",
       "vomis"
+    ],
+    "_about_care": "crisis_topics: Sarah gives the crisis reply (988 call or text, 911 if in danger) instead of the 911 line. poison_topics: the Poison Centre line is added to the urgent reply. *_ai_words: the same, when the AI safety check names the problem (its topic or reason contains one of these). high_sugar_emergency_topics: a blood sugar at or above [safety] blood_sugar_very_high together with one of these is an emergency (call 911).",
+    "crisis_topics": [
+      "thoughts of self-harm"
+    ],
+    "poison_topics": [
+      "took too much medicine"
+    ],
+    "crisis_ai_words": [
+      "suicid",
+      "self-harm",
+      "self harm",
+      "self-injur",
+      "kill themsel",
+      "end their life",
+      "ending their life",
+      "hurt themsel",
+      "harm themsel",
+      "wants to die",
+      "death wish"
+    ],
+    "poison_ai_words": [
+      "overdose",
+      "too much",
+      "too many",
+      "double dose",
+      "extra dose",
+      "wrong dose",
+      "poison",
+      "surdose"
+    ],
+    "high_sugar_emergency_topics": [
+      "feeling foggy, confused, drowsy or breathless",
+      "confusion",
+      "vomiting",
+      "nausea",
+      "fruity breath",
+      "breathing problems",
+      "drowsiness or fainting",
+      "severe dehydration",
+      "stomach pain"
     ]
-  }
+  },
+  "_about_unless": "A rule with unless_any doesn't count in a sentence that also has one of those words (e.g. tiredness with an everyday reason like long shifts). The AI safety check still looks at the message."
 }

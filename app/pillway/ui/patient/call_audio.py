@@ -161,6 +161,102 @@ def turn_max_wait():
         return 8.0
 
 
+def _plain_words(text):
+    return re.sub(r"[^\w' ]", " ", (text or "").lower().replace("-", " ")).split()
+
+
+def only_filler(text):
+    """True for "um", "mm-hmm", "uh, hmm": the patient thinking, not saying more
+    (data/word_lists.json "call_fillers")."""
+    from ...core.content import load
+    fillers = {" ".join(_plain_words(w)) for w in load("word_lists").get("call_fillers", {}).get("words", [])}
+    words = _plain_words(text)
+    i = 0
+    while i < len(words):
+        two = " ".join(words[i:i + 2])
+        if two in fillers:
+            i += 2
+        elif words[i] in fillers:
+            i += 1
+        else:
+            return False
+    return bool(words)
+
+
+def is_echo(heard, said_lines, ratio=None):
+    """True when the words heard are Sarah's own voice coming back through the speakers: at least
+    [call] echo_match_ratio of them are in what she just said."""
+    words = _plain_words(heard)
+    if not words:
+        return True
+    if ratio is None:
+        try:
+            ratio = float(get_settings().call.echo_match_ratio)
+        except (AttributeError, TypeError, ValueError):
+            ratio = 0.5
+    said = set(_plain_words(" ".join(said_lines)))
+    return sum(1 for w in words if w in said) / len(words) >= ratio
+
+
+def her_recent_lines(self):
+    """What Sarah said lately on this call (her replies and her filler lines), for the echo check."""
+    lines = [m["text"] for m in self.call_caption_lines() if m["role"] == "sarah"][-3:]
+    return lines + list(self.call_state.get("said_lately") or [])
+
+
+def unsent_words(state, events):
+    """The patient's words not sent to Sarah yet: those heard, plus finished ones still in the queue."""
+    words = list(state.get("heard") or [])
+    while events is not None:
+        try:
+            event, value = events.get_nowait()
+        except queue.Empty:
+            break
+        if event == "final" and value:
+            words.append(value)
+    return words
+
+
+def send_words_after_hang_up(service, patient_id, state, events, listener, wait=True):
+    """BUG FIX (audit B5): hanging up while the patient's words were still being written down lost
+    them: never saved, never answered. They're sent anyway (her answer appears in the chat), after
+    waiting up to [call] hang_up_grace_seconds for words still being written down."""
+    if state.get("muted"):
+        return
+    words = unsent_words(state, events)
+    try:
+        grace = float(get_settings().call.hang_up_grace_seconds) if wait else 0.0
+    except (AttributeError, TypeError, ValueError):
+        grace = 4.0
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:            # words still being written down
+        activity = getattr(listener, "activity", None) if listener is not None else None
+        if not (isinstance(activity, dict) and (activity.get("speaking") or activity.get("pending", 0) > 0)):
+            break
+        time.sleep(0.1)
+        words += unsent_words({}, events)
+    words += unsent_words({}, events)
+    if not " ".join(words).strip():
+        return
+    deadline = time.monotonic() + (30.0 if wait else 0.0)
+    while patient_id in service.busy and time.monotonic() < deadline:
+        time.sleep(0.1)                           # her answer to their last words first, never two at once
+    text = " ".join(w.strip() for w in words if w and w.strip())
+    if not text or only_filler(text):
+        return
+    debug_log.log("call", "words heard as the call ended: sent anyway", text=debug_log.snippet(text))
+    service.handle_message(patient_id, text, "call")
+
+
+def unsaid_reply_ids(self):
+    """Sarah's replies on this call that she hasn't started saying yet."""
+    state = self.call_state
+    queued = [item[0] for item in state.get("voice_queue", []) if isinstance(item, tuple)]
+    spoken = state.setdefault("spoken", set())
+    return queued + [m["id"] for m in self.call_caption_lines()
+                     if m["role"] == "sarah" and m["id"] not in spoken and not m.get("unsaid")]
+
+
 def drop_unsaid_reply(self):
     """Before sending more words: forget Sarah's reply to the patient's last words if she hasn't
     started saying it (it's out of date now). Returns True when the new words must wait a moment,
@@ -175,10 +271,8 @@ def drop_unsaid_reply(self):
     store = getattr(self, "store", None)
     if store is not None:
         self.record = store.load(self.patient_id)
-    queued = [item[0] for item in state.get("voice_queue", []) if isinstance(item, tuple)]
     spoken = state.setdefault("spoken", set())
-    unsaid = queued + [m["id"] for m in self.call_caption_lines()
-                       if m["role"] == "sarah" and m["id"] not in spoken and not m.get("unsaid")]
+    unsaid = unsaid_reply_ids(self)
     if not unsaid:
         return False
     debug_log.log("call", "dropped Sarah's unsaid reply (the patient said more first)", replies=len(unsaid))
@@ -328,10 +422,17 @@ class CallAudioMixin:
                     self._watch_for_interrupt(value)
                     continue
                 if event in ("level", "partial", "final") and not mic_open:
-                    # captured while Sarah was talking (or muted): her own voice, never the patient's turn
+                    # captured while Sarah was talking (or muted). BUG FIX (audit B4): "sorry wait, I
+                    # meant 8.7", said softly over her, was lost. Unless muted, the words are kept and
+                    # checked against what she said (echo) once she has finished.
                     if event == "final" and value:
-                        debug_log.log("call", "heard (DROPPED)", why=mic_should_listen(state)[1],
-                                      text=debug_log.snippet(value))
+                        why = mic_should_listen(state)[1]
+                        keep = why == "Sarah is talking" and getattr(
+                            get_settings().call, "keep_words_said_over_sarah", True)
+                        if keep:
+                            state.setdefault("said_over_sarah", []).append(value)
+                        debug_log.log("call", "heard (kept until she finishes)" if keep else "heard (DROPPED)",
+                                      why=why, text=debug_log.snippet(value))
                     continue
                 if event == "level":
                     sensitivity = get_settings().call.voice_meter_sensitivity
@@ -374,6 +475,19 @@ class CallAudioMixin:
                                 else f"Microphone indisponible : {error}"),
                     )
                     redraw = True
+            if mic_open and state.get("said_over_sarah"):
+                said = her_recent_lines(self)
+                kept = []
+                for words in state.pop("said_over_sarah"):
+                    if is_echo(words, said):
+                        debug_log.log("call", "heard (DROPPED)", why="her own voice (echo)",
+                                      text=debug_log.snippet(words))
+                    else:
+                        debug_log.log("call", "heard while she talked: the patient's turn", text=debug_log.snippet(words))
+                        kept.append(words)
+                if kept:
+                    state["heard"] = kept + state["heard"]      # said first, so it comes first
+                    state.setdefault("heard_since", time.monotonic())
             if state["heard"]:
                 now = time.monotonic()
                 since = state.setdefault("heard_since", now)
@@ -381,8 +495,15 @@ class CallAudioMixin:
                     # BUG FIX: "No." ... "Not at all." gave TWO replies, spoken one after the other (the
                     # first one already out of date). Now a reply Sarah hasn't started saying yet is
                     # dropped, and the AI answers everything the patient said, together.
-                    if not drop_unsaid_reply(self):
-                        self._send_call_text(" ".join(state["heard"]))
+                    text = " ".join(state["heard"])
+                    if only_filler(text) and (state.get("reply_in_flight") or unsaid_reply_ids(self)):
+                        # BUG FIX (audit B3): "um" threw away her ready answer ("One moment, let me
+                        # think." and start over). A filler is the patient thinking: her answer stays.
+                        debug_log.log("call", "heard only a filler: her answer stays", text=debug_log.snippet(text))
+                        state["heard"] = []
+                        state.pop("heard_since", None)
+                    elif not drop_unsaid_reply(self):
+                        self._send_call_text(text)
                         state["heard"] = []
                         state.pop("heard_since", None)
             if state.get("reply_ready") and getattr(self, "store", None) is not None:
@@ -643,9 +764,16 @@ class CallAudioMixin:
         # "audio" = sound is ACTUALLY coming out (only then does her mouth move).
         state["sarah_speaking"] = True
         state["speaking_filler"] = False
+        said_lately = state.setdefault("said_lately", collections.deque(maxlen=4))
+        said_lately.append(text)            # what she says, fillers too: her echo is checked against it
         if state.get("heard"):
-            debug_log.log("call", "heard (DROPPED)", why="Sarah started talking",
-                          text=debug_log.snippet(" ".join(state["heard"])))
+            # BUG FIX (audit B4): these are the patient's words; they were thrown away. They wait
+            # until she has finished, then they're the patient's turn.
+            keep = getattr(get_settings().call, "keep_words_said_over_sarah", True)
+            debug_log.log("call", "heard (kept until she finishes)" if keep else "heard (DROPPED)",
+                          why="Sarah started talking", text=debug_log.snippet(" ".join(state["heard"])))
+            if keep:
+                state.setdefault("said_over_sarah", []).extend(state["heard"])
             state["heard"] = []
         apply_mic_gate(self)          # close the mic NOW, before any sound comes out
         tail = echo_tail(self)
@@ -781,7 +909,14 @@ class CallAudioMixin:
 
     def close_call_preview(self):
         state = getattr(self, "call_state", None) or {}
+        events, listener = getattr(self, "call_events", None), getattr(self, "call_listener", None)
+        said = her_recent_lines(self) if state else []
+        over = [w for w in state.get("said_over_sarah") or [] if not is_echo(w, said)]
+        leftover = {"heard": list(state.get("heard") or []) + over, "muted": state.get("muted")}
         self._stop_call_input()          # sound and mic stop at once; the screen then glides away
+        if hasattr(self, "service") and (leftover["heard"] or listener is not None):
+            service, patient_id = self.service, self.patient_id
+            self.run_in_background(lambda: send_words_after_hang_up(service, patient_id, leftover, events, listener))
         animate = getattr(self, "animate_page_exit", None)
         if animate and state and not state.get("closing"):
             state["closing"] = True

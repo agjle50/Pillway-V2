@@ -26,6 +26,7 @@ SCHEMA = {
         "stream_call_replies": (True, bool, None),
         "chat_model": ("deepseek-flash", str, None),
         "reply_repeat_similarity": (0.85, float, (0.5, 1.0)),
+        "question_repeat_similarity": (0.8, float, (0.5, 1.0)),
         "one_question_per_reply": (True, bool, None),
         "flag_model": ("deepseek-flash", str, None),
         "care_plan_model": ("deepseek-v4-pro", str, None),
@@ -51,6 +52,7 @@ SCHEMA = {
         "retry_pause_seconds": (0.6, float, (0.0, 10.0)),
         "call_timeout_seconds": (10, int, (2, 60)),
         "care_plan_timeout_seconds": (60, int, (10, 300)),
+        "offline_cooldown_seconds": (30, int, (0, 600)),
         "thinking_extra_tokens": (6000, int, (0, 32000)),
         "demo_mode": (False, bool, None),
         "ai_safety_layer_enabled": (True, bool, None),
@@ -116,6 +118,7 @@ SCHEMA = {
         "text_size": (1.0, float, (0.8, 1.6)),
         "quick_replies": (True, bool, None),
         "max_questions_per_check_in": (10, int, (1, 20)),
+        "max_message_chars": (2000, int, (200, 20000)),
         "demo_username": ("maria", str, None),
         "demo_password": ("demo", str, None),
     },
@@ -220,6 +223,9 @@ SCHEMA = {
         "echo_settle_seconds": (0.25, float, (0.0, 2.0)),
         "turn_max_wait_seconds": (8.0, float, (1.0, 30.0)),
         "drop_unsaid_replies": (True, bool, None),
+        "keep_words_said_over_sarah": (True, bool, None),
+        "echo_match_ratio": (0.5, float, (0.1, 1.0)),
+        "hang_up_grace_seconds": (4.0, float, (0.0, 15.0)),
         "vosk_model": ("vosk-model-small-en-us-0.15", str, None),
     },
     "check_ins": {
@@ -264,6 +270,7 @@ SCHEMA = {
     "storage": {
         "data_folder": ("", str, None),
         "file_busy_retry_seconds": (2.0, float, (0.0, 30.0)),
+        "last_good_copy_every_seconds": (60, int, (0, 3600)),
     },
     "dev": {
         "dev_mode": (False, bool, None),

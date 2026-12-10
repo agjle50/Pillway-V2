@@ -6,6 +6,7 @@ These feed Sarah's side-effect awareness ("dizziness can be a common side effect
 but Sarah still never gives medication advice.
 """
 
+import re
 from tkinter import simpledialog
 
 from ...storage import audit_log
@@ -58,7 +59,19 @@ class MedicationReviewMixin:
         self.finish_scroll(canvas, y + self.S(40))
 
     def _ask_medication(self, current=None):
+        """Ask until the answers make sense (BUG FIX, audit B14: anything was accepted, e.g.
+        "Jardiance" as the dose and as how often). Cancel returns None."""
         current = current or {}
+        while True:
+            values = self._ask_medication_once(current)
+            problems = medication_problems(values) if values else []
+            if not problems:
+                return values
+            from tkinter import messagebox
+            messagebox.showwarning("Medication", "\n".join(problems), parent=self)
+            current = values
+
+    def _ask_medication_once(self, current):
         values = {}
         for key, label in FIELDS:
             answer = simpledialog.askstring("Medication", label + ":", initialvalue=current.get(key, ""), parent=self)
@@ -93,3 +106,18 @@ class MedicationReviewMixin:
         self.store.update(patient_id, lambda r: r.update(medications=[m for m in r["medications"] if m["id"] != med_id]))
         audit_log.record("medication_removed", patient_id, by=PHARMACIST, med_id=med_id)
         self.flash("Medication removed")
+
+
+def medication_problems(values):
+    """Plain-English problems with a medication's details (empty list = fine)."""
+    problems = []
+    name = (values.get("name") or "").strip().lower()
+    dose, frequency = (values.get("dose") or "").strip(), (values.get("frequency") or "").strip()
+    if dose and not re.search(r"\d", dose):
+        problems.append("The dose needs a number, for example 500 mg.")
+    if name and dose.lower() == name:
+        problems.append("The dose is the same as the medication's name.")
+    if name and frequency.lower() == name:
+        problems.append("'How often' is the same as the medication's name (for example: twice a day).")
+    return problems
+

@@ -73,6 +73,11 @@ def _scan_rules(sentence, rules, tier, negations, matches):
         required = rule.get("requires_any")
         if required and not any(_phrase_regex(r).search(sentence) for r in required):
             continue
+        # BUG FIX (audit C3): "by the time I get home from my shift I'm exhausted" got "how bad, 1 to
+        # 10?". unless_any: an everyday reason in the same sentence means it isn't a symptom.
+        unless = rule.get("unless_any")
+        if unless and any(_phrase_regex(u).search(sentence) for u in unless):
+            continue
         for phrase in rule["phrases"]:
             found = _phrase_regex(phrase).search(sentence)
             if not found:

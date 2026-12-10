@@ -49,10 +49,14 @@ NUMBER_WORDS = dict(_WORDS['number_words'])
 
 def policy_lists():
     lists = dict(DEFAULTS)
+    # BUG FIX (found in the Dec 10 audit fixes): this used load("buzzwords"), a name content.load
+    # doesn't know, and the error was swallowed, so edits to data/buzzwords.json "flag_policy" never
+    # took effect. It is read the same way as the rest of buzzwords.json now.
+    from .safety_rules import load_buzzwords
     try:
-        lists.update(load("buzzwords").get("flag_policy", {}))
-    except Exception:
-        pass
+        lists.update(load_buzzwords().get("flag_policy", {}))
+    except (OSError, ValueError) as error:
+        print(f"[safety] data/buzzwords.json flag_policy not read, using the built-in lists: {error}")
     return lists
 
 
@@ -107,13 +111,22 @@ def classify(layer1, text):
     lists = policy_lists()
     live = [m for m in layer1.matches if not m.negated and m.tier in (1, 2)]
     topics = {m.topic for m in live}
-    if topics & set(lists["emergency_topics"]):
+    if topics & (set(lists["emergency_topics"]) | set(lists.get("crisis_topics", []))):
+        return "emergency"
+    # BUG FIX (audit S2): "my sugar is 28 and I'm really thirsty and confused" got "how bad is it,
+    # 1 to 10?". A very high sugar with confusion, vomiting or breathing trouble can be DKA/HHS: 911.
+    if very_high_sugar(layer1) and topics & set(lists.get("high_sugar_emergency_topics", [])):
         return "emergency"
     dangerous_reading = any(r.get("tier") == 1 for r in layer1.readings)
     urgent_match = any(m.tier == 1 for m in live)      # Pillway's urgent list: never wait for a follow-up
     if urgent_match or topics & set(lists["flag_at_once_topics"]) or dangerous_reading:
         return "flag_now"
-    if live or any(r.get("tier") for r in layer1.readings):
+    # BUG FIX (audit S5): a typed reading at "watch" level (BP 165/100) was only followed up, and
+    # when the answer sounded mild nothing reached the pharmacist although Sarah said they'd look.
+    # A number is a fact, not a feeling: it is sent at once (as "watch", not urgent).
+    if any(r.get("tier") for r in layer1.readings):
+        return "flag_now"
+    if live:
         return "flag_now" if stated_urgent(text) else "follow_up"
     # Only a negated danger word ("no sores on my feet"): not a symptom. The AI check decides.
     return None
@@ -122,3 +135,30 @@ def classify(layer1, text):
 def emergency_topic(layer1):
     lists = policy_lists()
     return next((m.topic for m in layer1.matches if not m.negated and m.topic in lists["emergency_topics"]), "")
+
+
+def very_high_sugar(layer1):
+    """A blood sugar at or above [safety] blood_sugar_very_high in this message."""
+    from config import get_settings
+    limit = float(get_settings().safety.blood_sugar_very_high)
+    return any(r.get("kind") == "blood sugar" and (r.get("mmol") or 0) >= limit for r in layer1.readings)
+
+
+def special_care(layer1, layer2=None):
+    """"crisis" (thoughts of self-harm: 988), "poison" (too much medicine: Poison Centre) or None.
+
+    From the word list first (works with the AI down), else from the AI safety check's topic/reason.
+    """
+    lists = policy_lists()
+    topics = {m.topic for m in layer1.matches if not m.negated}
+    if topics & set(lists.get("crisis_topics", [])):
+        return "crisis"
+    if topics & set(lists.get("poison_topics", [])):
+        return "poison"
+    if layer2 and layer2.get("is_concern"):
+        said = f"{layer2.get('topic') or ''} {layer2.get('reason') or ''}".lower()
+        if any(word in said for word in lists.get("crisis_ai_words", [])):
+            return "crisis"
+        if any(word in said for word in lists.get("poison_ai_words", [])):
+            return "poison"
+    return None

@@ -128,7 +128,7 @@ def check_ai():
     if not client.available:
         print(f"\nPROBLEM: {client.unavailable_reason}")
         return
-    print(f"\nTesting {name} with the key ending …{settings.api_key[-4:]} …")
+    print(f"\nTesting {name} with the key ending ...{settings.api_key[-4:]} ...")
     started = time.monotonic()
     try:
         client.test_connection()
