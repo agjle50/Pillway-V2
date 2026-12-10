@@ -3,6 +3,7 @@
 Run from the project folder:   python app/tools/build_windows_app.py
 Result:   dist/Pillway/            (the app folder: double-click Pillway.exe)
           dist/Pillway-Windows.zip (the same folder zipped, to send to the team)
+Folder only, no zip:            python app/tools/build_windows_app.py --no-zip
 
 What goes in:
 - the app's code and every library it uses (Python itself is inside too),
@@ -111,6 +112,9 @@ def build():
     leaked = [p for p in folder.rglob("*") if p.name in NEVER_SHIPPED]
     for path in leaked:
         path.unlink()
+    if "--no-zip" in sys.argv:          # just the folder (zip it yourself, e.g. with your API_KEY.txt in it)
+        print(f"\nDone.\n  App folder: {folder}  (no zip: --no-zip)")
+        return 0
     zip_path = shutil.make_archive(str(DIST / f"{NAME}-Windows"), "zip", DIST, NAME)
     size = Path(zip_path).stat().st_size / 1e6
     print(f"\nDone.\n  App folder: {folder}\n  To share:   {zip_path}  ({size:.0f} MB)")
