@@ -102,9 +102,28 @@ def asking_part(reply):
     start = end
     while start and sentences[start - 1].rstrip().endswith("?"):
         start -= 1
-    if start and len(sentences[start - 1].split()) >= 6 and not sentences[start - 1].rstrip().endswith("!"):
+    if (start and len(sentences[start - 1].split()) >= 6 and not sentences[start - 1].rstrip().endswith("!")
+            and _sets_up(sentences[start - 1], " ".join(sentences[start:end]))):
         start -= 1                                # a real lead-in: "Before any protein advice, one thing."
     return " ".join(sentences[start:end])
+
+
+def _content_words(text):
+    return {word for word in re.findall(r"[a-z']{4,}", text.lower())} - _COMMON_WORDS
+
+
+_COMMON_WORDS = {"that", "this", "with", "your", "have", "what", "when", "were", "they", "their", "there",
+                 "about", "just", "like", "it's", "that's", "you're", "from", "been", "will", "would",
+                 "could", "some", "thing", "things", "quick", "first", "anything", "everything"}
+
+
+def _sets_up(lead_in, question):
+    """Does the sentence before the question set it up? Only if it is about the same thing, and the
+    question doesn't move on (BUG FIX: "A pharmacist handles the medical side... Anyway, back to that
+    eye check, ...?" was repeated on the call as if it belonged to the eye question)."""
+    if re.match(r"\s*(anyway|anyhow|so,|okay,? back|ok,? back|back to)\b", question.lower()):
+        return False
+    return bool(_content_words(lead_in) & _content_words(question))
 
 
 def plausible_correction(said, heard_as):
