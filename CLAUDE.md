@@ -54,3 +54,11 @@ Code lives in `app/` (`app/pillway/...`), tests in `app/tests/` (`cd app && pyth
   she kept offering and took "okayokay" as a yes). For the rest of that conversation she leaves the 12
   questions alone; the patient can just ask for them, or stop half way. She offers again only in a
   conversation [check_ins] check_in_ask_again_hours (12) after the no.
+- Dec 10 audit (docs/audit-2026-12-10.md) fixes: self-harm gets 988/911 (word list or AI), too much
+  medicine gets the Poison Centre, sugar >= very_high + confusion/vomiting/breathing = 911, the
+  check-in waits after anything urgent, typed watch-level BP and questionnaire urgent BP reach the
+  pharmacist; internet down = offline replies at once ([ai] offline_cooldown_seconds) instead of
+  81 s; blank message no longer sticks "responding"; task switch crash; "um" keeps her answer, words
+  over Sarah kept (echo-checked), hang-up words still sent; "continue in French" switches language;
+  repeated questions dropped; everyday tiredness isn't a symptom; units in the questionnaire;
+  message cap; last good copy of patient files. data/buzzwords.json flag_policy is really read now.

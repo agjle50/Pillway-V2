@@ -112,5 +112,18 @@ class PharmacistOnceTests(unittest.TestCase):
         self.assertEqual(reply.lower().count("pharmacist"), 1, reply)
 
 
+class LanguageBackTests(unittest.TestCase):
+    """Live check: "actually english is easier sorry" got "je continue en français"."""
+
+    def test_easier_in_a_language_switches(self):
+        from pillway.core.conversation_service import ConversationService
+        ask = ConversationService.asked_for_language
+        self.assertEqual(ask("actually english is easier sorry"), "en")
+        self.assertEqual(ask("English would be better"), "en")
+        self.assertEqual(ask("l'anglais, c'est plus facile"), "en")
+        self.assertEqual(ask("le français c'est plus simple pour moi"), "fr")
+        self.assertIsNone(ask("my english teacher said hi"))
+
+
 if __name__ == "__main__":
     unittest.main()
