@@ -95,6 +95,34 @@ class MotionMixin:
                 canvas.itemconfigure(item, fill=self._blend_color(fade_from, colour, min(1.0, p * 1.4)))
         self.tween(seconds, step, delay=delay)
 
+    def slide_in(self, canvas, items, dx, seconds=0.3, fade_from=None):
+        """Items glide in sideways from `dx` px away (negative = from the left), text fading in."""
+        items = [item for item in items if item]
+        if not items or not dx or not self._anim_seconds(seconds):
+            return
+        texts = []
+        if fade_from:
+            for item in items:
+                try:
+                    if canvas.type(item) == "text":
+                        texts.append((item, canvas.itemcget(item, "fill")))
+                except tk.TclError:
+                    pass
+        for item in items:
+            canvas.move(item, dx, 0)
+        for item, _colour in texts:
+            canvas.itemconfigure(item, fill=fade_from)
+        moved = [dx]
+
+        def step(p):
+            target = dx * (1 - p)
+            for item in items:
+                canvas.move(item, target - moved[0], 0)
+            moved[0] = target
+            for item, colour in texts:
+                canvas.itemconfigure(item, fill=self._blend_color(fade_from, colour, min(1.0, p * 1.3)))
+        self.tween(seconds, step)
+
     # ---- buttons: a little lift under the mouse ----------------------------------------------
 
     def hover_lift(self, canvas, tag):
