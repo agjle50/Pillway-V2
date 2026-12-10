@@ -47,3 +47,6 @@ Code lives in `app/` (`app/pillway/...`), tests in `app/tests/` (`cd app && pyth
 - Dec 10: kept-open connections are back, rewritten small (`app/pillway/net.py`, [ai]
   keep_connections_open): the AI and her voice reuse one connection and open it as a call starts.
   Live call: words-to-voice 2.9-3.3 s -> 2.4-2.8 s (voice start 1.5 s -> 1.2 s).
+- Dec 10: streamed call replies are back, small: the AI's answer is streamed and her voice starts
+  being made once her words ("reply") are complete, before the AI's notes ([ai] stream_call_replies;
+  still only played after the safety checks). Live call: voice start 1.2 s -> 0.9-1.0 s.

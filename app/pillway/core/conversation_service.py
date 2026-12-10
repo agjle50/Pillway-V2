@@ -520,6 +520,22 @@ class ConversationService:
 
     # ---- the main entry point --------------------------------------------------
 
+    def _early_voice(self, record, channel):
+        """Calls: start voicing her words the moment the AI has written them, before the rest of its
+        answer ([ai] stream_call_replies). Shaped like the later early-voicing below, so when nothing
+        changes the reply, that one reuses this voice. Only ever PLAYED after the safety checks."""
+        if channel != "call" or not self.prepare_voice:
+            return None
+        lang = record["language"]
+
+        def voice(words):
+            try:
+                debug_log.log("voice", "her words are written: voicing them while the AI finishes")
+                self.prepare_voice(humanize(one_question_only(words)), lang)
+            except Exception as error:
+                debug_log.log("voice", "couldn't voice her words early", error=f"{type(error).__name__}: {error}")
+        return voice
+
     def handle_message(self, patient_id, text, channel="chat", on_update=None):
         """Process one patient message. Blocking (call it from a worker thread)."""
         text = (text or "").strip()
@@ -1040,7 +1056,7 @@ class ConversationService:
         with ThreadPoolExecutor(max_workers=2) as pool:
             flag_job = pool.submit(self.brain.flag_check, record, text, layer1)
             talk_job = pool.submit(self.brain.converse, record, text, channel, self._checklist(record),
-                                   self._facts(record))
+                                   self._facts(record), self._early_voice(record, channel))
             talk, status = talk_job.result()
             repeated = self._repeats_herself(record, (talk or {}).get("reply")) if status == "ok" else None
             if repeated:
