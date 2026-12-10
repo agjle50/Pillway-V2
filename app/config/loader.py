@@ -14,6 +14,7 @@ pillway_config.local.toml, .env or an environment variable is still found (API_K
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,8 +22,19 @@ from types import SimpleNamespace
 from .schema import SCHEMA
 from .validation import ConfigError, cross_checks, validate
 
+
+
+def project_root():
+    """The folder with settings.toml, data/ and ai_instructions/: the project folder when run from
+    the source (Pillway.py), or the folder holding Pillway.exe in the double-click Windows app
+    (app/tools/build_windows_app.py)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[2]
+
+
 # The project folder (the one with Pillway.py and settings.toml). The code lives in app/ inside it.
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = project_root()
 CODE_FOLDER = ROOT / "app"
 SHARED_FILE = "settings.toml"
 KEY_FILE = "API_KEY.txt"

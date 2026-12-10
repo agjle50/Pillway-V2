@@ -23,7 +23,7 @@ from .storage.profile_store import ProfileStore
 from .ui.canvas_helpers import CanvasHelpersMixin
 from .ui.components.buttons import ButtonsMixin
 from .ui.components.dropdown import DropdownMixin
-from .ui.components import smooth
+from .ui.components import app_icon, smooth
 from .ui.components.icons import IconMixin
 from .ui.components.motion import MotionMixin
 from .ui.components.scroll_area import ScrollAreaMixin
@@ -63,7 +63,7 @@ from .ui.pharmacist.workspace_router import WorkspaceRouterMixin
 from .ui.profile_actions import ProfileActionsMixin
 from .ui.shell.header import HeaderMixin
 from .ui.shell.sidebar import SidebarMixin
-from .ui.theme import BASE_H, BASE_W, BORDER, SURFACE, pick_font
+from .ui.theme import BASE_H, BASE_W, BORDER, RED, SURFACE, pick_font
 from .ui import theme
 
 
@@ -103,6 +103,7 @@ class PillwayApp(
         super().__init__()
         settings = get_settings()
         self.title(settings.branding.app_name)
+        app_icon.set_window_icon(self, RED)
         self.geometry("1500x900")
         self.minsize(900, 560)
         self.configure(bg=SURFACE)
