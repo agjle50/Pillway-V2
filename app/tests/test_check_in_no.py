@@ -118,3 +118,40 @@ class SettingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AskedSomethingElseTests(unittest.TestCase):
+    """Owner, Dec 10: "asking other questions makes Sarah go to the questionnaire". She asked "is now a
+    good time for the check-in?", the patient asked about ibuprofen, food, walking, refills, and every
+    answer ended with "still happy to do that quick check-in whenever you're ready". A question about
+    something else now means "not now": she helps with it and leaves the check-in alone for the rest
+    of that conversation (they can still ask for it)."""
+
+    def setUp(self):
+        self.sdk = FakeSDK([])
+        self.service = natural_service(self.sdk, ready=False)        # she just asked "is now a good time?"
+
+    def say(self, patient, reply, **extra):
+        self.sdk.conversation.append(talk(reply, **extra))
+        return self.service.handle_message("maria", patient)
+
+    def test_a_question_about_something_else_drops_the_offer_before_she_answers(self):
+        self.say("Can I take ibuprofen with my metformin?", "Good one for your pharmacist.")
+        sent = last_sent(self.sdk)
+        self.assertNotIn("whether now is a good time", sent)        # she isn't told to offer it again
+        self.assertIn('"remaining": []', sent)
+        self.assertEqual(convo(self.service)["check_in_declined"].get("reason"), "subject")
+
+    def test_it_stays_dropped_for_the_next_questions(self):
+        self.say("Can I take ibuprofen with my metformin?", "Good one for your pharmacist.")
+        self.say("Is it okay to walk after dinner?", "Yes, it helps your sugar.")
+        self.assertNotIn("whether now is a good time", last_sent(self.sdk))
+
+    def test_a_yes_with_a_question_is_still_a_yes(self):
+        self.say("Yes, but first: can I take ibuprofen?", "Sure, quick answer first.")
+        self.assertFalse(convo(self.service).get("check_in_declined"))
+
+    def test_a_question_about_the_check_in_keeps_it(self):
+        self.say("How long does the check-in take?", "About 5 minutes.")
+        self.assertFalse(convo(self.service).get("check_in_declined"))
+        self.assertIn("whether now is a good time", last_sent(self.sdk))

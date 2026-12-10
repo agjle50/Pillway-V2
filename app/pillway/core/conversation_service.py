@@ -453,7 +453,7 @@ class ConversationService:
             return False
         if self._same_conversation(record, declined.get("conversation")):
             return True
-        if declined.get("reason") == "urgent":   # paused because of an urgent message: this conversation only
+        if declined.get("reason") in ("urgent", "subject"):   # paused for this conversation only
             return False
         hours = float(getattr(get_settings().check_ins, "check_in_ask_again_hours", 12))
         try:
@@ -1165,6 +1165,21 @@ class ConversationService:
             return waited >= int(getattr(settings, "topic_reoffer_after_messages", 8))
         return True
 
+    def _note_other_subject(self, record, heard):
+        """BUG FIX (owner, Dec 10): she asked "is now a good time for the check-in?", the patient asked
+        about something else, and every answer ended with "still happy to do that quick check-in".
+        A question about something else (not a yes, not about the check-in) means not now: she helps
+        with it and leaves the check-in alone for the rest of this conversation (they can still ask)."""
+        convo = record["conversation"]
+        if convo.get("stage") != "ready" or convo.get("ready_resume") or self._check_in_declined(record):
+            return
+        if not self._natural_mode(record) or not parse.asks_about_something_else(heard):
+            return
+        self._note_check_in_no(record)
+        convo["check_in_declined"]["reason"] = "subject"
+        debug_log.log("checkin", "they asked about something else: no check-in offer this conversation",
+                      heard=debug_log.snippet(heard))
+
     def _note_bad_moment(self, record, heard):
         """BUG FIX: "not today, I'm a bit tired" and Sarah asked "mind if I ask about fibre?" right then.
         Words like that, before she offers the topic, count as a not now (no offer used up)."""
@@ -1239,6 +1254,7 @@ class ConversationService:
         pharmacist, so it gets no second alert and no second urgent speech: Sarah replies herself."""
         record = self.store.load(patient_id)
         self._note_bad_moment(record, text)
+        self._note_other_subject(record, text)
         with ThreadPoolExecutor(max_workers=2) as pool:
             flag_job = pool.submit(self.brain.flag_check, record, text, layer1)
             talk_job = pool.submit(self.brain.converse, record, text, channel, self._checklist(record),
@@ -1352,6 +1368,7 @@ class ConversationService:
                 return
 
             convo["off_topic_turns"] = convo.get("off_topic_turns", 0) + 1 if talk.get("small_talk") else 0
+            self._note_other_subject(record, text)          # saved here; the copy above only shaped the ask
             if convo["stage"] == "done" and not self._after_goodbye(record):
                 self._note_bad_moment(record, text)          # saved here; the copy above only shaped the ask
                 if self._note_topic_answer(record, talk, heard)["status"] == "yes":

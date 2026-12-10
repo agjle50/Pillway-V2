@@ -141,6 +141,21 @@ def is_non_answer(text, question_back=True):
     return not rest.split()
 
 
+def asks_about_something_else(text):
+    """True when, asked "is now a good time for the check-in?", the patient asks about something
+    else instead: a question that isn't a yes and isn't about the check-in itself.
+    Words in data/word_lists.json check_in.about_check_in."""
+    from .content import load
+    said = (text or "").strip()
+    if not said or yes_no_unsure(said) == "yes":
+        return False
+    if "?" not in said and not is_medication_question(said):
+        return False
+    plain = " ".join(re.sub(r"[^\w' -]", " ", said.lower()).split())
+    words = load("word_lists").get("check_in", {}).get("about_check_in", [])
+    return not any(re.search(rf"\b{re.escape(w)}\b", plain) for w in words)
+
+
 def not_now(text):
     """True when the patient says it's not a good time ("not now", "later", "no").
     Words in data/word_lists.json check_in.not_now."""
