@@ -10,6 +10,9 @@ repeat themselves. Repeat flags on the same topic are grouped (no alert fatigue)
 
 from tkinter import simpledialog
 
+from config import get_settings
+
+from ...core.flagging import what_sarah_asked
 from ...storage import audit_log
 from ...storage.patient_store import now_iso
 from ..theme import AMBER, AMBER_SOFT, BORDER, GREEN, INK, RED_SOFT, RED_TEXT, TEXT_DARK, TEXT_MUTED, WHITE
@@ -90,8 +93,13 @@ class FlagsMixin:
             item = self.tx(canvas, left, y, f"Again at {occurrence['time'][11:16]}: “{occurrence['text']}”", 12,
                            TEXT_DARK, width=width - left * 2)
             y = self.bottom_of(canvas, item) + self.S(4)
-        if flag.get("ask_next"):
-            item = self.tx(canvas, left, y, f"Sarah asked: {flag['ask_next']}", 12, TEXT_MUTED, width=width - left * 2)
+        asked = what_sarah_asked(record, flag)
+        if asked:      # what she really asked (she asks one thing, not the whole suggested list)
+            line = f"{get_settings().branding.assistant_name} asked: {asked}"
+        else:
+            line = f"Questions to ask: {flag['ask_next']}" if flag.get("ask_next") else ""
+        if line:
+            item = self.tx(canvas, left, y, line, 12, TEXT_MUTED, width=width - left * 2)
             y = self.bottom_of(canvas, item) + self.S(4)
         for detail in flag.get("details", []):
             item = self.tx(canvas, left, y, f"Patient added: “{detail['text']}”", 13, TEXT_DARK, "bold", width=width - left * 2)

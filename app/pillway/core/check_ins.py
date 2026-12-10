@@ -64,7 +64,16 @@ def weekly_summary(record, lang, now=None):
     week_ago = now - timedelta(days=7)
     days = {m["time"][:10] for m in record["messages"]
             if m["role"] == "patient" and _parse(m["time"]) and _parse(m["time"]) >= week_ago}
-    tasks_on = sum(1 for task in record.get("tasks", []) if task.get("on"))
+    # BUG FIX: this said "6 tasks done", but the app never records a task as done: the number is the
+    # reminders (alarms) the patient has switched ON. It now says so.
+    reminders_on = sum(1 for task in record.get("tasks", []) if task.get("on"))
     topic = topic_for(record)
-    template = load("check_in_messages")[f"weekly_summary_{lang}"]
-    return template.format(check_ins=len(days), tasks_done=tasks_on, topic=topic.get(lang, topic["en"]))
+    words = load("check_in_messages")
+    counts = words[f"weekly_counts_{lang}"]
+
+    def count(kind, n):
+        one = n < 2 if lang == "fr" else n == 1     # French: 0 and 1 take the singular
+        return counts[kind][0 if one else 1].format(n=n)
+    return words[f"weekly_summary_{lang}"].format(check_ins=count("check_ins", len(days)),
+                                                  reminders=count("reminders", reminders_on),
+                                                  topic=topic.get(lang, topic["en"]))

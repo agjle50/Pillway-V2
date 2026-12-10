@@ -25,6 +25,12 @@ from ..theme import (RED_TEXT,
 from ..navigation import SETTINGS_ITEMS
 
 
+
+def microphone_row_ticked(chosen, row):
+    """Is this row ticked? row None = "System default". Only the row the patient chose is ticked
+    (BUG FIX: with nothing chosen, the default device's own row was ticked as well)."""
+    return chosen == row
+
 class SettingsMixin:
     def page_title(self, title, back_to="Dashboard"):
         y = self.S(120)
@@ -102,14 +108,14 @@ class SettingsMixin:
             y += self.S(30)
 
         default_name = next((name for index, name in devices if index == default_index), "Unavailable")
-        default_is_selected = not settings.microphone_device and default_index is not None
+        chosen = selected if settings.microphone_device else None
         y = self._draw_microphone_row(
-            x1, x2, y, f"System default — {default_name}", default_is_selected, "mic_device_default",
+            x1, x2, y, f"System default — {default_name}", microphone_row_ticked(chosen, None), "mic_device_default",
             lambda: self.set_microphone_device(None),
         )
         for index, name in devices:
             y = self._draw_microphone_row(
-                x1, x2, y, f"{index}: {name}", selected == index, f"mic_device_{index}",
+                x1, x2, y, f"{index}: {name}", microphone_row_ticked(chosen, index), f"mic_device_{index}",
                 lambda device=index: self.set_microphone_device(device),
             )
         if not devices:

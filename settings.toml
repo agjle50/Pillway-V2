@@ -140,6 +140,10 @@ api_key_env_var = "DEEPSEEK_API_KEY"
 [safety]
 # Blood sugar in mmol/L. Diabetes Canada calls below 3.9 "low". (confirm with Pillway)
 blood_sugar_low = 3.9          # below this = URGENT (Tier 1)
+# true = when a patient reports a LOW sugar (a reading under blood_sugar_low, or low-sugar words like
+# "shaky, I think I'm low"), Sarah's urgent reply also says what to do right now: 15 g of fast sugar,
+# check again in 15 minutes (Diabetes Canada's "rule of 15"; wording in data/advice.json).
+low_sugar_first_aid = true
 blood_sugar_high = 14.0        # at or above this = WATCH (Tier 2)   (confirm with Pillway)
 blood_sugar_very_high = 20.0   # at or above this = URGENT (Tier 1)  (confirm with Pillway)
 # Blood pressure in mmHg (top number / bottom number). (confirm with Pillway)
@@ -161,6 +165,9 @@ questions_file = "data/questions.json"   # the questions Sarah asks, in order
 [pharmacist]
 # true = every AI care plan waits for a pharmacist to approve it (Pillway wants to compare both).
 pharmacist_review_required = true
+# The longest a value the AI suggests for a care plan target can be (characters). Longer ones are cut
+# at a whole word with "…" (BUG FIX: they were cut mid-phrase at 60: "2 days a week" -> "2 days").
+care_plan_value_max_chars = 120
 # Which filter the dashboard opens with: "All", "ACTIVE" or "WATCHING".
 default_filter = "All"
 # How patient tiles are sorted: "Needs attention" (flags first) or "Name".
@@ -183,10 +190,17 @@ demo_password = "demo"
 # How long the small pop-up messages ("Saved", "Sarah couldn't reply…") stay before closing on their own.
 # Every pop-up also has an X to close it right away.
 toast_seconds = 2.5
+# Error pop-ups ("Something went wrong...") stay a little longer, so there's time to read them.
+error_toast_seconds = 6.0
+# When a pop-up card opens over the page (the check-in reminder), the page behind is dimmed this much
+# (0 = not dimmed, 0.9 = almost dark), so it's clear what's in front.
+popup_backdrop_opacity = 0.35
 # How long the call notices ("We can't hear you", "You're on mute") stay before closing on their own.
 call_notice_seconds = 6
 # Smooth animations (page fade-ins, call start/end, equalizers, words appearing). false = instant.
 animations = true
+# Health questionnaire: how long the next question takes to slide in (seconds; 0 = no slide).
+intake_slide_seconds = 0.3
 # 1.0 = normal speed, 2.0 = twice as fast, 0.5 = half speed.
 animation_speed = 1.0
 # Milliseconds between animation frames (16 = about 60 per second; 33 = 30, lighter on old computers).
@@ -202,6 +216,20 @@ shape_smoothness = 4
 # New chat messages slide up and fade in, and the chat glides down to them (instead of jumping).
 # While Sarah writes her reply, "Sarah is responding" shows with three hopping dots.
 chat_message_animation = true
+# REALISTIC CHAT: after you send, Sarah first "reads" your message (a random pause between these two
+# numbers of seconds, no dots yet), then "Sarah is responding" shows while she "types". false = the dots
+# show at once and her reply appears the moment it's ready.
+chat_realistic_pacing = true
+chat_read_seconds_min = 0.6
+chat_read_seconds_max = 1.3
+# How long she "types": her reply's words / this many words per second, but at least / at most these
+# seconds. It overlaps with the AI writing the reply, so a slow AI adds nothing. Urgent replies never wait.
+chat_typing_words_per_second = 12.0
+chat_typing_min_seconds = 1.2
+chat_typing_max_seconds = 2.5
+# While "Sarah is responding" shows, how often (seconds) the chat checks whether her reply is back.
+# The check is tiny; the chat is only redrawn when her reply is there.
+chat_reply_check_seconds = 0.1
 # Buttons rise a little under the mouse, smoothly. hover_lift_pixels = how far (0 to 8).
 hover_lift = true
 hover_lift_pixels = 2
@@ -215,7 +243,8 @@ smooth_scrolling = true
 [patient]
 # Starting language: "en" (English) or "fr" (French). There is always a toggle on screen.
 default_language = "en"
-# Show the "Read aloud" button on Sarah's messages.
+# Show the "Read aloud" button on Sarah's chat messages. (Voice calls are not affected:
+# a call always starts with Sarah's voice on, and the patient can tap Speaker off.)
 read_aloud = true
 # The most tasks on the patient's daily task list.
 max_daily_tasks = 6
@@ -247,14 +276,31 @@ french_strings_file = "data/french_strings.json"
 #  [call]  Check up -> Call (talk to Sarah by voice).
 # -----------------------------------------------------------------------------
 [call]
+# false = no voice calls: the Call option is hidden and the patient talks to Sarah in the chat.
 call_enabled = true
 # "auto"    = the most accurate engine that works on this computer: Whisper (on-device,
 #             much better at understanding people), then Vosk, then Windows' own. Recommended.
 # "whisper" = only Whisper (needs: pip install faster-whisper; downloads its model once).
 # "vosk"    = only the offline Vosk model (small and fast, but makes more mistakes).
 # "windows" = only Windows' built-in speech recognition (no download needed).
+# "cloudflare" = Whisper on Cloudflare's computers (Workers AI), not this one: frees a slow PC's CPU.
+#             Free up to 10,000 "neurons" a day (about 3.5 hours of speech), then paid. Needs two
+#             lines in API_KEY.txt (never here):  CLOUDFLARE_API_TOKEN=...  and  CLOUDFLARE_ACCOUNT_ID=...
+#             Privacy: the patient's voice is sent to Cloudflare (like their words are sent to the AI).
+#             Not set up, or no internet: this computer's own speech recognition is used instead.
 # "none"    = no microphone; the call uses the scripted demo lines.
 speech_to_text_engine = "auto"
+# ---- Cloudflare speech (only used when speech_to_text_engine = "auto") ----
+# Which Cloudflare Whisper model writes down the patient's words.
+cloudflare_model = "@cf/openai/whisper-large-v3-turbo"
+# Seconds to wait for Cloudflare before using this computer's Whisper for that sentence instead.
+cloudflare_timeout_seconds = 15.0
+# Live words on screen while the patient talks. Each update is sent to Cloudflare too, so it uses up
+# the free daily allowance several times faster. false = the words appear when they finish a sentence.
+cloudflare_live_preview = false
+# No internet or Cloudflare down: write that sentence down with this computer's Whisper instead
+# (loads it the first time, which takes a few seconds on a slow PC). false = report the problem.
+cloudflare_fallback_to_local = true
 
 # ---- Understanding the patient (speech-to-text, Whisper engine) ----
 # Whisper model that writes down your FINAL words (downloads once):
@@ -357,8 +403,6 @@ noise_window_seconds = 6.0
 max_sentence_seconds = 20.0
 # Leave blank to use the system default, or select a device under Settings > Microphone.
 microphone_device = ""
-# "continuous" listens while the microphone is unmuted; mute to pause listening.
-listening_mode = "continuous"
 # How jumpy the green voice meter is. 1.0 = normal, 2.0 = more sensitive.
 voice_meter_sensitivity = 1.0
 
@@ -394,8 +438,17 @@ captions_follow_voice = true
 # The fastest Sarah's words may ever appear (words per second), even if the voice says it is further
 # along. Stops a whole sentence popping up at once. She speaks about 2.7 a second.
 caption_max_words_per_second = 5.0
-# How fast YOUR words appear one by one once they are written down (words per second; 0 = all at once).
-you_caption_words_per_second = 9.0
+# How fast YOUR words appear one by one once they are written down (words per second; 0 = all at
+# once, the moment they are written down).
+you_caption_words_per_second = 0.0
+# How long each new caption word takes to fade in (seconds). 0 = it just appears.
+caption_fade_seconds = 0.1
+# How often the call screen updates the captions and the moving bars (milliseconds). 33 = 30 times
+# a second (smooth, instant-feeling). Raise it (e.g. 75) if a very slow computer struggles.
+screen_update_ms = 33
+# The list of microphones is checked again at most this often (seconds). Checking takes Windows a
+# moment per microphone, so the Microphone page stays fast. 0 = check on every redraw.
+device_list_cache_seconds = 10.0
 # true = your words appear on screen while you are still talking (then are replaced by the final,
 # most accurate version when you stop).
 live_transcript = true
@@ -457,6 +510,12 @@ deepseek_voice_first_audio_seconds = 8
 # Start playing once this much audio (seconds) has arrived. Lower = she starts sooner but may
 # stutter on a slow connection; higher = smoother but a little later.
 deepseek_voice_start_buffer_seconds = 0.25
+# Seconds of silence played after Sarah's last word. Some sound cards (Windows especially) drop the
+# last bit of sound when the player closes, which cut off endings like "Take care". 0 = off.
+deepseek_voice_end_padding_seconds = 0.3
+# true = small fixes so the voice says things right: "it" is never read as "I.T.", and "1 to 10"
+# is said "one to ten" (DeepSeek's voice sometimes read it in Chinese). English only.
+voice_pronunciation_fixes = true
 
 # ---- The computer's own voice (backup) ----
 # Speed and pitch on Windows, as percentages: "105%" = 5% faster, "+4%" = slightly higher.
@@ -471,6 +530,8 @@ voice_retries = 1
 #  [check_ins]  Daily and weekly check-ins. Reminders are NEVER about medication.
 # -----------------------------------------------------------------------------
 [check_ins]
+# These times are shown to the pharmacist (patient > Check-ins). The app does not send reminders
+# by itself yet: that needs a phone/email service (Phase 2).
 daily_check_in_time = "19:00"
 weekly_summary_day = "Sunday"
 weekly_summary_time = "18:00"
@@ -490,6 +551,10 @@ welcome_back_message = true
 # where you were (on a call she repeats the question she was waiting on) instead of starting over.
 # 0 = every switch is a new conversation.
 switch_continuity_minutes = 15
+# After the patient mentions a symptom (call or chat), Sarah has this many turns to ask "how bad is it?"
+# herself. If she's busy asking other things, the app lets it go instead of tacking the question on
+# later "out of nowhere" (the pharmacist still sees the symptom). 0 = only right away, or never.
+symptom_followup_max_turns = 2
 
 
 # -----------------------------------------------------------------------------
@@ -507,6 +572,8 @@ red = "#e3432a"
 text_dark = "#2c2d46"
 text_muted = "#6a6a7c"
 border = "#dcdce1"
+# Your own logo instead of Pillway's: the full path to a PNG or GIF file. "" = the Pillway logo.
+# Tall images are shrunk to fit; best at about 40-60 px tall.
 logo_path = ""
 
 
@@ -517,8 +584,6 @@ logo_path = ""
 seed_patients_file = "data/seed_patients.json"
 # Which made-up patients appear. Add "james", "priya", "luc" to show more tiles.
 visible_patients = ["maria"]
-# Fake step and watch data on the pharmacist side (labelled "Phase 2").
-fake_watch_data = true
 # Pitch estimate: 100 plans x 6 follow-ups x 10-15 minutes = 100-150 pharmacist hours a month.
 plans_per_month = 100
 follow_ups_per_plan = 6
@@ -532,6 +597,10 @@ minutes_per_follow_up_high = 15
 [storage]
 # Leave blank for the normal place (Windows: AppData\Local\Pillway, Mac and Linux: ~/.local/share/Pillway).
 data_folder = ""
+# Windows briefly says "Access is denied" when one part of the app saves a file while another part
+# is reading it (e.g. right after you press send). Instead of losing the message, saving and reading
+# wait and try again for up to this many seconds. 0 = never retry (not recommended on Windows).
+file_busy_retry_seconds = 2.0
 
 
 # -----------------------------------------------------------------------------

@@ -14,6 +14,9 @@
      "daily_en": "Hi {first_name}, if you checked your blood pressure today, what were the two numbers?",
      "daily_fr": "Bonjour {first_name}, si vous avez mesuré votre tension artérielle aujourd'hui, quels étaient les deux chiffres?"}
   ],
-  "weekly_summary_en": "Your week: {check_ins} check-ins, {tasks_done} tasks done. Topic this week: {topic}.",
-  "weekly_summary_fr": "Votre semaine : {check_ins} suivis, {tasks_done} tâches faites. Sujet de la semaine : {topic}."
+  "weekly_summary_en": "Your week: {check_ins}, {reminders}. Topic this week: {topic}.",
+  "weekly_summary_fr": "Votre semaine : {check_ins}, {reminders}. Sujet de la semaine : {topic}.",
+  "_weekly_counts_about": "One / many wording for the weekly summary. The app counts reminders switched ON; it does not know if a task was done.",
+  "weekly_counts_en": {"check_ins": ["{n} check-in", "{n} check-ins"], "reminders": ["{n} daily reminder on", "{n} daily reminders on"]},
+  "weekly_counts_fr": {"check_ins": ["{n} suivi", "{n} suivis"], "reminders": ["{n} rappel quotidien activé", "{n} rappels quotidiens activés"]}
 }

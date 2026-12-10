@@ -1,0 +1,39 @@
+{
+  "_about": "Words for the pharmacist's consultation-record pages (built from the patient's real record).",
+  "answer_labels": {
+    "blood_sugar": "Blood sugar",
+    "blood_pressure": "Blood pressure (check-in)",
+    "activity": "Activity",
+    "alcohol": "Alcohol",
+    "eyes": "Last eye exam",
+    "feet": "Feet",
+    "diet": "Eating",
+    "salt": "Salty foods"
+  },
+  "intake_bp": "Blood pressure (questionnaire average)",
+  "weight": "Weight / height",
+  "concern_labels": {
+    "goal": "Their goal",
+    "concerns": "What worries them"
+  },
+  "flag_prefix": "Flagged",
+  "checklist": [
+    ["Patient information reviewed", "intake"],
+    ["Medication review completed", "medications"],
+    ["Diabetes assessment completed", "check_in"],
+    ["Goals discussed", "goals"],
+    ["Care plan published", "approved"],
+    ["Follow-up booked", "follow_up"],
+    ["Resources shared", "resources"],
+    ["Referrals documented", "referrals"]
+  ],
+  "languages": {"en": "English", "fr": "French"},
+  "take_home_sections": ["smart_goals", "targets", "every_day"],
+  "resource_sections": ["recommended", "resources"],
+  "nothing_yet": {
+    "findings": "Nothing measured yet: the patient hasn't finished a check-in.",
+    "concerns": "No concerns raised yet.",
+    "take_home": "No care plan yet. It appears here once Sarah has drafted it.",
+    "resources": "No resources yet: they come with the care plan Sarah drafts after the check-in."
+  }
+}

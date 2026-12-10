@@ -72,7 +72,21 @@ def speech_text(text, lang="en"):
     text = re.sub(r"\.,|,\.", ".", text)
     text = re.sub(r":\s*,|,\s*:", ":", text)
     text = re.sub(r"(^|[.!?]\s+)([a-zà-ÿ])", lambda m: m.group(1) + m.group(2).upper(), text)
+    if lang == "en" and getattr(get_settings().call, "voice_pronunciation_fixes", True):
+        text = _say_right(text)
     return re.sub(r"\s{2,}", " ", text).strip(" ,")
+
+
+_NUMBER_WORDS = "zero one two three four five six seven eight nine ten".split()
+
+
+def _say_right(text):
+    """BUG FIX (log #3): DeepSeek's voice said "it" as "I.T." ("noted IT", "how bad is IT?") and
+    sometimes read "1 to 10" in Chinese. Tested on the real voice with Whisper listening back: a
+    capital "It" and number words were read right 40 times out of 40. (Captions keep the normal text.)"""
+    text = re.sub(r"\bit\b", "It", text)
+    return re.sub(r"(?<![\d.,])(10|\d) to (10|\d)(?![\d]|[.,]\d)",
+                  lambda m: f"{_NUMBER_WORDS[int(m.group(1))]} to {_NUMBER_WORDS[int(m.group(2))]}", text)
 
 
 # Replies up to this many characters are voiced in ONE piece: no gaps or pauses between parts.

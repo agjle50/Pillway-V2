@@ -23,7 +23,7 @@ from .storage.profile_store import ProfileStore
 from .ui.canvas_helpers import CanvasHelpersMixin
 from .ui.components.buttons import ButtonsMixin
 from .ui.components.dropdown import DropdownMixin
-from .ui.components import smooth
+from .ui.components import app_icon, smooth
 from .ui.components.icons import IconMixin
 from .ui.components.motion import MotionMixin
 from .ui.components.scroll_area import ScrollAreaMixin
@@ -63,7 +63,7 @@ from .ui.pharmacist.workspace_router import WorkspaceRouterMixin
 from .ui.profile_actions import ProfileActionsMixin
 from .ui.shell.header import HeaderMixin
 from .ui.shell.sidebar import SidebarMixin
-from .ui.theme import BASE_H, BASE_W, BORDER, SURFACE, pick_font
+from .ui.theme import BASE_H, BASE_W, BORDER, RED, SURFACE, pick_font
 from .ui import theme
 
 
@@ -103,6 +103,7 @@ class PillwayApp(
         super().__init__()
         settings = get_settings()
         self.title(settings.branding.app_name)
+        app_icon.set_window_icon(self, RED)
         self.geometry("1500x900")
         self.minsize(900, 560)
         self.configure(bg=SURFACE)
@@ -132,6 +133,8 @@ class PillwayApp(
             from .voice import whisper_input
             if whisper_input.available():  # load the speech model now, so the mic is instant later
                 whisper_input.preload(data_folder() / "models", lang=settings.patient.default_language)
+        from .voice import tts
+        tts.preload(settings.patient.default_language)   # calls and Read aloud: the first one doesn't wait
         self.service = ConversationService(store=self.store)
         self.role = None                  # None = sign-in screen, "patient" or "pharmacist"
         self.lang = settings.patient.default_language
@@ -226,6 +229,7 @@ class PillwayApp(
         self.microphone_test_error = False
         self._mic_test_job = None
         self.chat_draft = ""
+        self._unsent_chat = []      # messages that never reached Sarah, put back in the box
         self.chat_focus_requested = False
         self.chat_entry = None
         self.voice_listener = None

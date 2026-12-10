@@ -112,16 +112,30 @@ class DemoBrain:
     # ---- pharmacist recap --------------------------------------------------------
 
     def recap(self, record):
+        """BUG FIX: it took the OLDEST urgent flag, so a newer 911 emergency (stroke signs) was hidden
+        behind an older foot sore, other open flags were not mentioned, and it always said "a pharmacist
+        will contact them" even when Sarah had told the patient to call 911.
+        Now: 911 emergencies first, then urgent, then watch; newest first inside each."""
         open_flags = [f for f in record["flags"] if f["status"] == "open"]
-        urgent = [f for f in open_flags if f["tier"] == 1]
-        first = urgent[0] if urgent else (open_flags[0] if open_flags else None)
-        if not first:
+        if not open_flags:
             return ["No open flags.", "Check-in up to date.", "No action needed today."]
+        emergencies = {m.get("flag_id") for m in record.get("messages", []) if m.get("emergency")}
+        newest = sorted(open_flags, key=lambda f: f.get("updated") or f["time"], reverse=True)
+        first = min(newest, key=lambda f: (f["id"] not in emergencies, f["tier"]))   # min keeps the newest on ties
+        emergency = first["id"] in emergencies
+        label = "EMERGENCY" if emergency else ("URGENT" if first["tier"] == 1 else "Watch")
+        more = len(open_flags) - 1
+        more_text = f" (+{more} more open flag{'s' if more != 1 else ''})" if more else ""
         details = [d["text"] for d in first.get("details", [])][:1]
-        return [f"{'URGENT' if first['tier'] == 1 else 'Watch'}: {first['topic']} reported in {first['source']}.",
+        if emergency:
+            next_step = "Sarah told the patient to call 911 now. Suggested next step: check on them as soon as you can."
+        elif first["tier"] == 1:
+            next_step = "Patient told a pharmacist will contact them. Suggested next step: call today."
+        else:
+            next_step = "Suggested next step: review at next check-in."
+        return [f"{label}: {first['topic']} reported in {first['source']}.{more_text}",
                 f"Patient said: \"{first['text'][:90]}\"" + (f" Then: \"{details[0][:60]}\"" if details else ""),
-                "Patient told a pharmacist will contact them. Suggested next step: call today."
-                if first["tier"] == 1 else "Suggested next step: review at next check-in."]
+                next_step]
 
 
 def _values(record, plan):

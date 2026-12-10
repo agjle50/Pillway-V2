@@ -59,6 +59,15 @@ class CanvasHelpersMixin:
         outline = str(kw.get("outline") or "").lower()
         return short <= self.S(64) and (fill in reds or (outline in reds and fill in ("", theme.WHITE)))
 
+    def veil(self, x1, y1, x2, y2, colour, opacity, tags=None):
+        """Dim part of the page (behind a pop-up card). Without Pillow: a dotted grey sheet."""
+        if smooth.available():
+            try:
+                return smooth.veil(self.c, x1, y1, x2, y2, colour, opacity, tags=tags)
+            except Exception as error:  # never break a screen over a backdrop
+                print(f"[smooth] {type(error).__name__}: {error}")
+        return self.c.create_rectangle(x1, y1, x2, y2, fill=colour, outline="", stipple="gray25", tags=tags)
+
     def circle(self, canvas, x1, y1, x2, y2, **kw):
         """Crisp anti-aliased circle/ellipse on any canvas (falls back to a plain oval)."""
         if smooth.available() and set(kw) <= SMOOTH_OPTIONS:

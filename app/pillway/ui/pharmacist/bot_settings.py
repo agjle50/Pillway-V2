@@ -2,7 +2,7 @@
 
 Called by: ui/pharmacist/patient_detail.py ("Bot settings" and "Custom flag words" sections).
 Toggles are saved to the patient's record and used in Sarah's instructions on the next message.
-The question list can be trimmed per patient; deeper customisation is Phase 2.
+The question list can be trimmed per patient.
 """
 
 from tkinter import simpledialog
@@ -50,8 +50,7 @@ class BotSettingsMixin:
                      lambda q=question["id"]: self.toggle_question(record["id"], q), "dark" if included else "ghost",
                      size=11, height=self.S(34))
             y += self.S(40)
-        self.tx(canvas, 0, y + self.S(10), "Phase 2: reorder questions, write new ones, per-patient tone presets.", 11, TEXT_MUTED)
-        self.finish_scroll(canvas, y + self.S(60))
+        self.finish_scroll(canvas, y + self.S(30))
 
     def draw_custom_words(self, record, x1, y1, x2, y2):
         canvas = self.make_scroll(x1, y1, x2, y2, "#edf1f4")

@@ -103,6 +103,8 @@ class InfoPagesMixin:
         return y
 
     def _button_allowed(self, button):
+        if button.get("action") == "open_call" and not get_settings().call.call_enabled:
+            return False
         if self.role == "patient":
             return True
         return button.get("action") not in PATIENT_ONLY_ACTIONS and button.get("go") not in PATIENT_ONLY_PAGES

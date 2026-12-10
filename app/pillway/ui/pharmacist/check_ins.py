@@ -23,12 +23,15 @@ class CheckInsMixin:
                                "Daily reminders and a weekly summary. Reminders are never about medication.")
         days = check_ins.days_since_check_in(record)
         missed = check_ins.missed_check_ins(record)
+        times = get_settings().check_ins
         rows = [("Status", check_ins.status(record), GREEN),
                 ("Last check-in", "never" if days is None else f"{days} day(s) ago", AMBER if missed else TEXT_DARK),
                 ("Missed check-ins", f"yes (more than {get_settings().safety.missed_check_in_days} days)" if missed else "no",
                  AMBER if missed else TEXT_DARK),
                 ("Topic this week", check_ins.topic_for(record)["en"], INK),
-                ("Daily reminder time", get_settings().check_ins.daily_check_in_time, TEXT_DARK),
+                ("Daily reminder time", times.daily_check_in_time, TEXT_DARK),
+                ("Quiet hours", f"no reminders from {times.quiet_hours_start} to {times.quiet_hours_end}", TEXT_DARK),
+                ("Weekly summary day", f"{times.weekly_summary_day} at {times.weekly_summary_time}", TEXT_DARK),
                 ("Reminders allowed by patient", "yes" if record["reminders_consent"]["accepted"] else "not yet (CASL)", TEXT_DARK),
                 ("Weekly summary", check_ins.weekly_summary(record, "en"), TEXT_DARK)]
         top = y
@@ -47,7 +50,7 @@ class CheckInsMixin:
                      lambda lg=lang: self.edit_check_in_message(record["id"], lg), "ghost", size=11, height=self.S(32))
             y = max(self.bottom_of(canvas, item), y + self.S(34)) + self.S(12)
         topics = ", ".join(topic["en"] for topic in load("check_in_messages")["weekly_topics"])
-        self.tx(canvas, 0, y + self.S(10), f"Weekly topics available: {topics}. Step and watch data: Phase 2.", 11, TEXT_MUTED,
+        self.tx(canvas, 0, y + self.S(10), f"Weekly topics available: {topics}.", 11, TEXT_MUTED,
                 width=width)
         self.finish_scroll(canvas, y + self.S(60))
 

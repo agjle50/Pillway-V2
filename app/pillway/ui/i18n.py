@@ -27,7 +27,8 @@ def french_ui():
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {}
-        _FRENCH_UI = {"exact": data.get("exact", {}), "prefixes": data.get("prefixes", {})}
+        _FRENCH_UI = {"exact": data.get("exact", {}), "prefixes": data.get("prefixes", {}),
+                      "suffixes": data.get("suffixes", {})}
     return _FRENCH_UI
 
 
@@ -43,6 +44,9 @@ def to_french(text):
     for english, french in table["prefixes"].items():  # e.g. "Urgent: numb feet"
         if text.startswith(english):
             return french + to_french(text[len(english):])
+    for english, french in table["suffixes"].items():  # e.g. "Maria added as a local demo patient."
+        if text.endswith(english) and len(text) > len(english):
+            return to_french(text[:-len(english)]) + french
     return text
 
 

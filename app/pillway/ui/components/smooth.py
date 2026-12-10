@@ -39,23 +39,86 @@ def _rgba(colour, widget):
     return (r // 257, g // 257, b // 257, 255)
 
 
-def _render(widget, kind, width, height, radius, fill, outline, line):
-    key = (kind, width, height, round(radius, 1), fill, outline, round(line, 1))
-    image = _cache.get(key)
-    if image is not None:
-        return image
+def full_image(kind, width, height, radius, fill_rgba, outline_rgba, line):
+    """The whole shape painted at SUPERSAMPLE x its size, then shrunk (smooth edges everywhere)."""
     s = SUPERSAMPLE
     big = Image.new("RGBA", (width * s, height * s), (0, 0, 0, 0))
     draw = ImageDraw.Draw(big)
     box = [0, 0, width * s - 1, height * s - 1]
-    fill_rgba, outline_rgba = _rgba(fill, widget), _rgba(outline, widget)
     line_px = max(0, round(line * s)) if outline_rgba else 0
     if kind == "oval":
         draw.ellipse(box, fill=fill_rgba, outline=outline_rgba, width=line_px)
     else:
         r = max(0, min(radius * s, (width * s) / 2, (height * s) / 2))
         draw.rounded_rectangle(box, radius=r, fill=fill_rgba, outline=outline_rgba, width=line_px)
-    image = ImageTk.PhotoImage(big.resize((width, height), Image.LANCZOS), master=widget)
+    return big.resize((width, height), Image.LANCZOS)
+
+
+# Pixels past the corner curve that the shrinking filter still looks at (Lanczos reaches 3 pixels).
+_FILTER_REACH = 4
+
+
+def rect_image(width, height, radius, fill_rgba, outline_rgba, line):
+    """Same pixels as full_image("rect", ...), much faster for big boxes (BUG FIX: chat froze 1-2 s).
+
+    Only the 4 corners need smoothing: away from them each row (and column) of a rounded box is
+    the same. So a small box that just fits the corners is painted at 4x, and its plain middle
+    row and column are stretched to the full size (a "9-slice").
+    """
+    radius = max(0, min(radius, width / 2, height / 2))
+    corner = int(radius) + 1 + _FILTER_REACH        # each side's corner part, in pixels
+    span = 2 * corner + 1                           # corner + one plain middle pixel + corner
+    small_w, small_h = min(width, span), min(height, span)
+    small = full_image("rect", small_w, small_h, radius, fill_rgba, outline_rgba, line)
+    if (small_w, small_h) == (width, height):
+        return small
+    return _stretch_middle(small, width, height, corner)
+
+
+def _stretch_middle(small, width, height, corner):
+    out = small
+    if small.width < width:     # stretch the middle column sideways
+        wide = Image.new("RGBA", (width, out.height))
+        wide.paste(out.crop((0, 0, corner, out.height)), (0, 0))
+        wide.paste(out.crop((corner, 0, corner + 1, out.height)).resize((width - 2 * corner, out.height),
+                                                                         Image.NEAREST), (corner, 0))
+        wide.paste(out.crop((corner + 1, 0, out.width, out.height)), (width - corner, 0))
+        out = wide
+    if out.height < height:     # then the middle row downward
+        tall = Image.new("RGBA", (width, height))
+        tall.paste(out.crop((0, 0, width, corner)), (0, 0))
+        tall.paste(out.crop((0, corner, width, corner + 1)).resize((width, height - 2 * corner), Image.NEAREST),
+                   (0, corner))
+        tall.paste(out.crop((0, corner + 1, width, out.height)), (0, height - corner))
+        out = tall
+    return out
+
+
+def veil_image(width, height, rgb, opacity):
+    """A see-through sheet of one colour (dims the page behind a pop-up card)."""
+    return Image.new("RGBA", (max(1, width), max(1, height)), tuple(rgb) + (round(opacity * 255),))
+
+
+def veil(canvas, x1, y1, x2, y2, colour, opacity, tags=None):
+    """Lay a see-through sheet over a part of the canvas. Returns the item id."""
+    w, h = max(1, round(x2 - x1)), max(1, round(y2 - y1))
+    rgba = _rgba(colour, canvas)
+    key = ("veil", w, h, rgba[:3], round(opacity, 2))
+    image = _cache.get(key)
+    if image is None:
+        image = _cache[key] = ImageTk.PhotoImage(veil_image(w, h, rgba[:3], opacity), master=canvas)
+    return canvas.create_image(round(x1), round(y1), image=image, anchor="nw", tags=tags)
+
+
+def _render(widget, kind, width, height, radius, fill, outline, line):
+    key = (kind, width, height, round(radius, 1), fill, outline, round(line, 1))
+    image = _cache.get(key)
+    if image is not None:
+        return image
+    fill_rgba, outline_rgba = _rgba(fill, widget), _rgba(outline, widget)
+    picture = (full_image(kind, width, height, radius, fill_rgba, outline_rgba, line) if kind == "oval" else
+               rect_image(width, height, radius, fill_rgba, outline_rgba, line))
+    image = ImageTk.PhotoImage(picture, master=widget)
     if len(_cache) > 3000:
         _cache.clear()
     _cache[key] = image

@@ -15,6 +15,18 @@ from ..theme import (
 )
 
 
+def task_row_layout(count, space, scale=1.0):
+    """Where things go inside one task row (px from the row's top), so nothing ever crosses into
+    the next row (BUG FIX: the words used to sit under the next row's line when rows were tight).
+    Rows share `space`, between 66 and 104 px each; the big time shrinks when rows are tight."""
+    row = max(66.0, min(104.0, space / scale / max(1, count)))
+    time_size = 44 if row >= 96 else 34 if row >= 82 else 26
+    label_size = 14 if row >= 82 else 13
+    return {"row": row * scale, "time_size": time_size, "ampm_size": round(time_size * 0.45),
+            "label_size": label_size, "time_y": row * 0.36 * scale, "label_y": row * 0.76 * scale,
+            "toggle_y": row * 0.5 * scale}
+
+
 class TasksMixin:
     def draw_tasks(self, x1, x2, y):
         record = self.record or {"tasks": [], "reminders_consent": {"accepted": False}}
@@ -31,20 +43,22 @@ class TasksMixin:
             return
         if not record["reminders_consent"]["accepted"]:
             y = self._draw_reminder_permission(x1, x2, y + self.S(10))
-        row = max(self.S(70), min(self.S(106), (self.h - self.S(30) - y) / max(1, len(self.tasks))))
+        layout = task_row_layout(len(self.tasks), self.h - self.S(30) - y, self.s)
+        row = layout["row"]
         for i, (clock, ampm, label, on) in enumerate(self.tasks):
             col = INK if on else TEXT_OFF
-            t = self.text(x1 + self.S(6), y + self.S(44), clock, 46, col, "normal",
+            t = self.text(x1 + self.S(6), y + layout["time_y"], clock, layout["time_size"], col, "normal",
                           tag=f"task_time::{i}")
             tx2 = self.c.bbox(t)[2]
-            self.text(tx2 + self.S(4), y + self.S(54), ampm, 20, col,
-                      tag=f"task_ampm::{i}")
-            self.text(x1 + self.S(8), y + self.S(84), label, 14,
+            self.text(tx2 + self.S(4), y + layout["time_y"] + self.S(layout["time_size"] * 0.18), ampm,
+                      layout["ampm_size"], col, tag=f"task_ampm::{i}")
+            self.text(x1 + self.S(8), y + layout["label_y"], label, layout["label_size"],
                       TEXT_MUTED if on else TEXT_OFF, tag=f"task_label::{i}")
-            self.toggle(x2 - self.S(84), y + self.S(50), on,
+            self.toggle(x2 - self.S(84), y + layout["toggle_y"], on,
                         f"toggle::{i}", lambda k=i: self.flip_task(k))
             y += row
-            self.c.create_line(x1, y, x2, y, fill=BORDER)
+            if i < len(self.tasks) - 1:
+                self.c.create_line(x1, y, x2, y, fill=BORDER)
 
     def _draw_reminder_permission(self, x1, x2, y):
         """CASL: reminders only after the patient says yes. Medication is never a reminder."""

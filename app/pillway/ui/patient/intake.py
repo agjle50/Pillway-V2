@@ -12,12 +12,19 @@ no "Do this later": Sarah needs these answers. The privacy note is shown before 
 
 import tkinter as tk
 
+from config import get_settings
+
 from ... import debug_log
 from ...core import intake
-from ..theme import (BORDER, INK, NAVY, RED, RED_SOFT, RED_TEXT, SOFT_BLUE, SURFACE_HIGH, TEXT_DARK,
+from ..theme import (BORDER, INK, NAVY, PAGE_BG, RED, RED_SOFT, RED_TEXT, SOFT_BLUE, SURFACE_HIGH, TEXT_DARK,
                      TEXT_MUTED, WHITE)
 
 FIELDS = ("weight", "height", "systolic", "diastolic")
+
+
+def slide_seconds():
+    """[ui] intake_slide_seconds: how long the next question takes to slide in."""
+    return float(getattr(get_settings().ui, "intake_slide_seconds", 0.3))
 
 
 class IntakeMixin:
@@ -149,10 +156,22 @@ class IntakeMixin:
         self.text(x1, y, f"Question {step + 1} of {len(self.STEPS)}", 13, TEXT_MUTED, "bold")
         bar_y = y + self.S(24)
         self.rrect(x1, bar_y, x2, bar_y + self.S(8), self.S(4), fill=SURFACE_HIGH, outline=SURFACE_HIGH)
-        self.rrect(x1, bar_y, x1 + (x2 - x1) * (step + 1) / len(self.STEPS), bar_y + self.S(8), self.S(4),
-                   fill=RED, outline=RED)
+        fraction = (step + 1) / len(self.STEPS)
+        motion = getattr(self, "intake_motion", None) or {}
+        self.intake_motion = None                  # only the first drawing after Next/Back animates
+        start_fraction = motion.get("from_fraction", fraction)
+        cap = self.S(4)
+
+        def bar_end(f):
+            return max(x1 + cap + 1, x1 + (x2 - x1) * f - cap)
+        bar = self.c.create_line(x1 + cap, bar_y + cap, bar_end(start_fraction), bar_y + cap, fill=RED,
+                                 width=self.S(8), capstyle="round")
+        if start_fraction != fraction:
+            self.tween(slide_seconds() * 1.4, lambda e: self.c.coords(
+                bar, x1 + cap, bar_y + cap, bar_end(start_fraction + (fraction - start_fraction) * e), bar_y + cap))
         y = bar_y + self.S(26)
 
+        first_item = max(self.c.find_all() or (0,))       # everything drawn after this slides in
         bottom = self._intake_card((x1, x2), y, title, getattr(self, method))
 
         # buttons: "Back" and "Next" / "Save and continue" on the right (no "Do this later": Sarah needs it)
@@ -171,6 +190,21 @@ class IntakeMixin:
                        width=self.S(1.4), tags="intake_back")
             self.text(back_x2 - self.S(60), by + bh / 2, "Back", 16, INK, "bold", anchor="center", tag="intake_back")
             self.clickable("intake_back", self.intake_back)
+        if motion.get("direction"):
+            moving = [item for item in self.c.find_all() if item > first_item]
+            self.slide_in(self.c, moving, self.S(56) * motion["direction"], slide_seconds(), fade_from=PAGE_BG)
+
+    def intake_enter(self):
+        """Enter in an answer box: next question, or save on the last one (BUG FIX: Enter on
+        question 2 used to save everything and jump to an unseen question marked in red)."""
+        if getattr(self, "intake_step", 0) < len(self.STEPS) - 1:
+            self.intake_next()
+        else:
+            self.submit_intake()
+
+    def _remember_motion(self, direction):
+        old = getattr(self, "intake_step", 0)
+        self.intake_motion = {"direction": direction, "from_fraction": (old + 1) / len(self.STEPS)}
 
     def intake_next(self):
         """Check only this question's answer, then show the next question."""
@@ -181,12 +215,14 @@ class IntakeMixin:
         mine = {k: v for k, v in errors.items() if k in self.STEPS[step][3]}
         self.intake_errors = mine
         if not mine:
+            self._remember_motion(1)
             self.intake_step = step + 1
             self.page_scroll = 0
         self.render()
 
     def intake_back(self):
         self.intake_errors = {}
+        self._remember_motion(-1)
         self.intake_step = max(0, getattr(self, "intake_step", 0) - 1)
         self.page_scroll = 0
         self.render()
@@ -219,7 +255,7 @@ class IntakeMixin:
                    width=self.S(1.6 if error else 1.2))
         entry = tk.Entry(self, textvariable=self.intake_vars[name], relief="flat", bd=0, font=self.font(15),
                          fg=TEXT_DARK, insertbackground=INK, highlightthickness=0, bg=WHITE, justify="left")
-        entry.bind("<Return>", lambda _e: self.submit_intake())
+        entry.bind("<Return>", lambda _e: self.intake_enter())
         self.c.create_window(x + self.S(12), y + h / 2, anchor="w", width=max(20, width - self.S(24)),
                              height=self.S(28), window=entry)
         self.embedded_frames.append(entry)
@@ -229,14 +265,15 @@ class IntakeMixin:
         """Pill chips like Pillway's status pills: grey, or soft red with red text when chosen."""
         h = self.S(38)
         for value, label in options:
-            probe = self.c.create_text(0, -500, text=self.tr(label), font=self.font(14, "bold"))
+            chosen = value == selected
+            shown = ("✓  " + self.tr(label)) if chosen and pad >= 40 else self.tr(label)
+            probe = self.c.create_text(0, -500, text=shown, font=self.font(14, "bold"))
             width = self.c.bbox(probe)[2] - self.c.bbox(probe)[0] + self.S(pad)
             self.c.delete(probe)
-            chosen = value == selected
             chip = f"{tag}::{value}"
             self.rrect(x, y, x + width, y + h, h / 2, fill=RED_SOFT if chosen else SURFACE_HIGH,
                        outline=RED if chosen else SURFACE_HIGH, width=self.S(1.4), tags=chip)
-            self.text(x + width / 2, y + h / 2, label, 14, RED_TEXT if chosen else INK, "bold", anchor="center",
+            self.text(x + width / 2, y + h / 2, shown, 14, RED_TEXT if chosen else INK, "bold", anchor="center",
                       tag=chip)
             self.clickable(chip, lambda v=value: on_pick(v))
             x += width + self.S(gap)
@@ -298,7 +335,8 @@ class IntakeMixin:
         picked = self.intake_form["conditions"]
         x, row_h = x1, self.S(46)
         for key, (label_en, _fr) in intake.CONDITIONS.items():
-            probe = self.c.create_text(0, -500, text=self.tr(label_en), font=self.font(14, "bold"))
+            mark = "✓  " if key in picked else ""
+            probe = self.c.create_text(0, -500, text=mark + self.tr(label_en), font=self.font(14, "bold"))
             width = self.c.bbox(probe)[2] - self.c.bbox(probe)[0] + self.S(40)
             self.c.delete(probe)
             if x + width > x2 and x > x1:

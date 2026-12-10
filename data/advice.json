@@ -51,6 +51,7 @@
     "en": "That's a great question for your pharmacist, I've sent it to them.",
     "fr": "C'est une excellente question pour votre pharmacien, je la lui ai transmise."
   },
+  "low_sugar_first_aid": {"en": "If you can, have some fast sugar right now: about 15 g, like three-quarters of a cup of juice or regular pop, or 4 glucose tablets. Then check again in 15 minutes, and if it's still low, have another 15 g.", "fr": "Si vous le pouvez, prenez du sucre rapide tout de suite : environ 15 g, comme trois quarts de tasse de jus ou de boisson gazeuse ordinaire, ou 4 comprimés de glucose. Vérifiez de nouveau dans 15 minutes et, si c'est encore bas, reprenez 15 g."},
   "tier1_suffix": {
     "en": "And if you start feeling really unwell, call 911 or go to the nearest emergency department.",
     "fr": "Et si vous commencez à vous sentir vraiment mal, appelez le 911 ou allez à l'urgence la plus proche."
@@ -330,8 +331,8 @@
     "fr": "Aucun problème, on le fera une autre fois. Je suis là si vous avez besoin de quoi que ce soit."
   },
   "switched_to_call": {
-    "en": "Hey, it's me! Okay, so where were we...",
-    "fr": "Allô, c'est moi! Alors, où en étions-nous..."
+    "en": "Hi, it's Sarah! Carrying on from the chat.",
+    "fr": "Allô, c'est Sarah! On continue notre conversation du clavardage."
   },
   "switched_to_call_open": {
     "en": "Hey, it's me! Same chat, just out loud now. What's on your mind?",

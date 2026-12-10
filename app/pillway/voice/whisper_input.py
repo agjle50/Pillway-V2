@@ -505,8 +505,10 @@ class Segmenter:
         self.speaking, self.quiet_blocks, self.loud_blocks, self.buffer, self.history = False, 0, 0, [], []
 
 
-def run(listener, model=None):
-    """Listen until listener.stop_event is set; post events to listener.events."""
+def run(listener, model=None, quick_model=None, live=None):
+    """Listen until listener.stop_event is set; post events to listener.events.
+    model / quick_model: the final and live-words models (default: Whisper on this PC; Cloudflare
+    passes its own). live: show words while the patient talks (default: [call] live_transcript)."""
     import sounddevice
 
     events, stop, muted = listener.events, listener.stop_event, listener.muted_event
@@ -516,8 +518,8 @@ def run(listener, model=None):
     lang = getattr(listener, "language", "en")
     prompt = prompt_for(lang, getattr(listener, "extra_words", ()))
     try:   # the quick model for live words; if it can't load, the main one does both jobs
-        quick_model = model if preview_model_name(lang) == model_name(lang) else \
-            load_model(listener.model_root, lang=lang, size=preview_model_name(lang))
+        quick_model = quick_model or (model if preview_model_name(lang) == model_name(lang) else
+                                      load_model(listener.model_root, lang=lang, size=preview_model_name(lang)))
     except Exception:
         quick_model = model
     blocks = queue.Queue(maxsize=200)
@@ -562,7 +564,7 @@ def run(listener, model=None):
     previews = ThreadPoolExecutor(max_workers=1)
     early = {"pause": None, "job": None}
     # live preview: the words so far, re-read every few tenths of a second while the patient talks
-    live = {"on": getattr(call, "live_transcript", True), "job": None, "blocks": 0,
+    live = {"on": getattr(call, "live_transcript", True) if live is None else bool(live), "job": None, "blocks": 0,
             "every": max(1, round(getattr(call, "live_transcript_every_seconds", 0.6) * RATE / BLOCK)),
             "sentence": 0}
     # while Sarah talks the mic is "muted" for transcription, but we still watch the loudness (so the

@@ -84,6 +84,12 @@ def build_tier1(record, flag_decision, possible_issues=()):
                   for issue in list(possible_issues)[:1]]
     parts = [advice("tier1_intro", lang)]
     ask = (flag_decision.get("ask_next") or "").strip()
+    if flag_decision.get("low_sugar"):
+        # BUG FIX: a low sugar only got "check your sugar"; it needs treating right now. And when the
+        # patient already gave the number, don't ask "what is the number?".
+        parts.append(advice("low_sugar_first_aid", lang))
+        if any(r.get("kind") == "blood sugar" for r in flag_decision.get("readings", [])):
+            ask = ""
     if ask:   # ONE question, like a person would ask (the list of four sounded like a form)
         first = re.match(r"[^?]*\?", ask)
         ask = first.group(0).strip() if first else ask

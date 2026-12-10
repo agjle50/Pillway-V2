@@ -29,6 +29,14 @@ EQ_MAX = 64
 
 
 
+def caption_fade():
+    """How long a new caption word fades in (seconds); 0 when animations are off."""
+    ui = get_settings().ui
+    if not ui.animations:
+        return 0
+    return float(getattr(get_settings().call, "caption_fade_seconds", 0.1)) / max(0.25, ui.animation_speed)
+
+
 def current_paragraph(text, count):
     """(which paragraph, its words so far) for the first `count` words of `text`: the paragraph
     the last of those words is in. Paragraphs are separated by a blank line (or a line break)."""
@@ -289,7 +297,7 @@ class CallMixin:
             already = min(total, preview_words)      # words already on screen don't fade in again
             shown[message_id] = (now, already, [now - 10.0] * already)
         since, already, _times = shown[message_id]
-        speed = float(getattr(get_settings().call, "you_caption_words_per_second", 9.0))
+        speed = float(getattr(get_settings().call, "you_caption_words_per_second", 0.0))
         if speed <= 0:
             return total
         return min(total, already + 1 + int((time.monotonic() - since) * speed))
@@ -300,7 +308,7 @@ class CallMixin:
         if not box:
             return
         now = time.monotonic()
-        fade = 0.22 / max(0.25, get_settings().ui.animation_speed) if get_settings().ui.animations else 0
+        fade = caption_fade()
         items = self._caption_items()
         for _who, words, times, _tier in items:
             if times is not None:

@@ -9,6 +9,8 @@ and red text on the current page, thin dividers between groups, and a light grey
 import tkinter as tk
 from pathlib import Path
 
+from config import get_settings
+
 from ..navigation import NAV_ITEMS, PHARMACIST_NAV_ITEMS
 from ..theme import (RED, SIDEBAR_BG, SIDEBAR_DIVIDER, SIDEBAR_EDGE, SIDEBAR_HOVER, SIDEBAR_ICON,
                      SIDEBAR_SELECTED, SIDEBAR_SELECTED_TEXT, SIDEBAR_TEXT)
@@ -23,9 +25,21 @@ class SidebarMixin:
 
         red=True is the site's red logo for light backgrounds; red=False is the white one.
         """
+        cache = self.__dict__.setdefault("_logo_cache", {})
+        custom = get_settings().branding.logo_path       # [branding] logo_path: your own PNG/GIF logo
+        if custom and Path(custom).is_file():
+            key = ("custom", custom, round(height))
+            if key not in cache:
+                try:
+                    image = tk.PhotoImage(master=self, file=str(custom))
+                    shrink = max(1, round(image.height() / max(1, height)))   # Tk shrinks by whole steps only
+                    cache[key] = image.subsample(shrink) if shrink > 1 else image
+                except Exception:
+                    cache[key] = None
+            if cache[key] is not None:
+                return cache[key]
         best = min(LOGO_HEIGHTS, key=lambda h: abs(h - height))
         name = f"pillway-red-{best}.png" if red else f"pillway-{best}.png"
-        cache = self.__dict__.setdefault("_logo_cache", {})
         if name not in cache:
             try:
                 cache[name] = tk.PhotoImage(master=self, file=str(LOGO_FOLDER / name))

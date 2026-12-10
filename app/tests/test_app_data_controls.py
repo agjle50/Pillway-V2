@@ -45,6 +45,7 @@ class AppDataControlTests(unittest.TestCase):
             profiles = {profile["id"]: profile for profile in profile_store.load()}
             chat_history = ChatHistoryStore(profiles, Path(directory) / "chat_history.json")
             app = SimpleNamespace(
+                tr=lambda text: text,          # the real window translates dialogs (French mode)
                 profiles=profiles,
                 profile_store=profile_store,
                 chat_history=chat_history,
@@ -432,6 +433,7 @@ class AppDataControlTests(unittest.TestCase):
         chat_history.save(chat_logs)
         patient_ids = [key for key, profile in profiles.items() if profile["role"] == "Patient"]
         return SimpleNamespace(
+            tr=lambda text: text,          # the real window translates dialogs (French mode)
             profiles=profiles,
             profile_store=profile_store,
             chat_history=chat_history,

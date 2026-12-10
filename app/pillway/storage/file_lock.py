@@ -25,7 +25,9 @@ class FileLock:
             try:
                 self._fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 return self
-            except FileExistsError:
+            except (FileExistsError, PermissionError):
+                # PermissionError: on Windows, a lock file that is being deleted can't be created
+                # again for a moment. That means "busy", same as an existing lock: wait.
                 self._remove_if_stale()
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"Another Pillway window is busy saving {self.lock_path.stem}. Try again.")
@@ -35,7 +37,7 @@ class FileLock:
         try:
             if time.time() - self.lock_path.stat().st_mtime > STALE_AFTER_SECONDS:
                 self.lock_path.unlink()
-        except FileNotFoundError:
+        except (FileNotFoundError, PermissionError):   # gone, or being deleted right now
             pass
 
     def __exit__(self, *_):

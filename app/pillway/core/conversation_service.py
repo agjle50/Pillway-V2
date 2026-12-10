@@ -47,6 +47,85 @@ def last_question(reply):
     return " ".join(paragraphs[-1].split()) if paragraphs else ""
 
 
+SYMPTOM_FOLLOWUP_TURNS = 2   # Sarah's turns to ask "how bad is it?" herself before the app lets it go
+
+
+def only_a_medication_question(text, layer1, ai_says=False):
+    """True when the patient asks about a medicine but mentions no symptom ("Can I take Advil with my
+    ramipril?"). BUG FIX: the AI safety check calls that a possible side effect (a non-urgent concern),
+    so a symptom check started and "How bad is it, from 1 to 10?" was glued onto Sarah's answer; the
+    patient's next "yes" was then saved as a mild symptom. The pharmacist already gets every
+    medication question. A real symptom in the same message ("my foot hurts, can I take Advil?") is
+    caught by the word list and still followed up."""
+    return bool(ai_says or parse.is_medication_question(text)) and not layer1.is_alert
+
+
+def symptom_followup(check, reply, lang, max_turns=SYMPTOM_FOLLOWUP_TURNS):
+    """After the patient mentions a symptom: make sure "how bad is it?" is asked at the RIGHT moment.
+
+    BUG FIX ("two Sarahs"): the canned "how bad is it from 1 to 10?" was glued onto a reply that was
+    already asking its own question. BUG FIX ("out of nowhere", log #3): after 2 turns it was glued on
+    ANYWAY, minutes after the symptom, in the middle of another topic. Now:
+    - Sarah asks it herself -> done.
+    - her reply asks nothing, soon after the symptom -> the app adds the short question (it fits).
+    - she keeps asking other things -> nothing is glued on; after `max_turns` turns it's dropped
+      quietly (the pharmacist already has the symptom).
+    """
+    if keyword_pattern("severity_asked").search(reply):
+        check["asked"] = True
+        return reply
+    turns = check.get("ai_turns", 0)
+    if turns >= max_turns:
+        check["asked"] = True
+        debug_log.log("ai", "how-bad follow-up dropped (the talk moved on)", turns=turns)
+        return reply
+    if "?" in reply:
+        check["ai_turns"] = turns + 1
+        if check["ai_turns"] >= max_turns:
+            check["asked"] = True
+            debug_log.log("ai", "how-bad follow-up dropped (the talk moved on)", turns=check["ai_turns"])
+        return reply
+    check["asked"] = True
+    return reply + "\n\n" + advice("symptom_followup_ask", lang)
+
+
+def asking_part(reply):
+    """Just the question Sarah is waiting on, from her last reply, to repeat it on a call:
+    "Hey! Still here. Let's do one easy one: what's your last sugar number?" -> "Let's do one easy
+    one: what's your last sugar number?". BUG FIX: the whole paragraph was repeated, so her chat
+    greeting ("Hey! Still here.") came right after the call's own hello. Keeps the question(s) at the
+    end, plus the sentence just before them when it sets them up (not a short "Hey!" or "Okay.")."""
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", last_question(reply)) if s.strip()]
+    end = len(sentences)
+    while end and "?" not in sentences[end - 1]:
+        end -= 1                                  # (anything after the last question isn't the question)
+    start = end
+    while start and sentences[start - 1].rstrip().endswith("?"):
+        start -= 1
+    if (start and len(sentences[start - 1].split()) >= 6 and not sentences[start - 1].rstrip().endswith("!")
+            and _sets_up(sentences[start - 1], " ".join(sentences[start:end]))):
+        start -= 1                                # a real lead-in: "Before any protein advice, one thing."
+    return " ".join(sentences[start:end])
+
+
+def _content_words(text):
+    return {word for word in re.findall(r"[a-z']{4,}", text.lower())} - _COMMON_WORDS
+
+
+_COMMON_WORDS = {"that", "this", "with", "your", "have", "what", "when", "were", "they", "their", "there",
+                 "about", "just", "like", "it's", "that's", "you're", "from", "been", "will", "would",
+                 "could", "some", "thing", "things", "quick", "first", "anything", "everything"}
+
+
+def _sets_up(lead_in, question):
+    """Does the sentence before the question set it up? Only if it is about the same thing, and the
+    question doesn't move on (BUG FIX: "A pharmacist handles the medical side... Anyway, back to that
+    eye check, ...?" was repeated on the call as if it belonged to the eye question)."""
+    if re.match(r"\s*(anyway|anyhow|so,|okay,? back|ok,? back|back to)\b", question.lower()):
+        return False
+    return bool(_content_words(lead_in) & _content_words(question))
+
+
 def plausible_correction(said, heard_as):
     """The AI's reading of a voice message, but only if it is a CORRECTION of misheard words, never an
     expansion: "no" must stay "no", not become "No, I haven't eaten any lentils"."""
@@ -377,8 +456,8 @@ class ConversationService:
         said = [m for m in record["messages"] if m.get("session_id") == previous["session_id"]
                 and not m.get("unsaid")]
         last = said[-1] if said else None
-        waiting = last_question(last["text"]) if last and last["role"] == "sarah" else ""
-        talked = any(m["role"] == "patient" for m in said)      # nothing said yet: no "where were we"
+        waiting = asking_part(last["text"]) if last and last["role"] == "sarah" else ""
+        talked = any(m["role"] == "patient" for m in said)      # nothing said yet: no "carrying on"
         if channel == "call":
             opener = advice("switched_to_call" if talked else "switched_to_call_fresh", lang)
             text = (opener + "\n\n" + waiting) if waiting else advice("switched_to_call_open", lang)
@@ -602,7 +681,7 @@ class ConversationService:
                 resume = convo.pop("symptom_resume")
                 convo.pop("symptom_result", None)
             elif convo["stage"] in ("questions", "changes", "changes_detail", "wrap_up") and not previous:
-                plan = plan_turn(record, text)
+                plan = plan_turn(record, text, alert=layer1)   # an answer only if it's about the open question
                 self._remember_answer(record, plan, text)
                 self._apply_summary_updates(record, plan)
                 convo["stage"] = plan["stage_after"]
@@ -859,7 +938,7 @@ class ConversationService:
             message = next(m for m in record["messages"] if m["id"] == message_id)
             if heard != text:
                 message["heard_as"] = heard
-            if gated:
+            if gated and not only_a_medication_question(heard, layer1, talk.get("medication_question")):
                 self._start_symptom_check(record, message_id, layer2)
             flag = None
             if decision["final_tier"]:
@@ -888,6 +967,17 @@ class ConversationService:
             known = ({q["id"] for q in question_list(record)} | optional) if convo["stage"] != "done" else set()
             # Safety net: the patient's message answers the question Sarah just asked. If the AI forgot
             # to report it, record their words, so the same question is never asked twice in a row.
+            # BUG FIX (answers one question off): the AI reported "barriers" as answered with the value
+            # "not answered yet, talked about sleep instead" while asking it again. It was saved, the
+            # check-in moved on, and every later answer was filed under the question before it. A
+            # question the AI is asking again, or whose "answer" says it isn't one, stays open.
+            not_an_answer = keyword_pattern("not_an_answer_value")
+            still_open = {item["id"].strip() for item in talk.get("answered", [])
+                          if item["id"].strip() in known and (item["id"].strip() == talk.get("asking")
+                                                              or not_an_answer.search(str(item.get("value") or "")))}
+            if still_open:
+                talk["answered"] = [item for item in talk["answered"] if item["id"].strip() not in still_open]
+                debug_log.log("checkin", "answer not saved: Sarah is still asking it", question=",".join(sorted(still_open)))
             last = convo.get("last_asking")
             reported = {item["id"].strip() for item in talk.get("answered", [])}
             # BUG FIX: "Okay." / "wait, what?" / a question back used to be saved as the answer, and the
@@ -896,7 +986,7 @@ class ConversationService:
             # Only while the questions are under way: during "ready" Sarah is just asking if now is a
             # good time, so a "Hey." must not be saved as the answer to the question left open last time.
             if (last and convo["stage"] in ("questions", "wrap_up") and last in known and last not in convo["answers"]
-                    and last not in reported
+                    and last not in reported and last not in still_open
                     and not talk.get("small_talk") and not talk.get("medication_question")
                     and talk.get("asking") != last and not parse.is_non_answer(heard)):
                 talk.setdefault("answered", []).append({"id": last, "value": heard.strip()})
@@ -971,19 +1061,8 @@ class ConversationService:
             self._save_issues(record, statements, message_id)
             check = convo.get("symptom_check")
             if check and not check.get("asked"):
-                # BUG FIX: any "?" used to count, so an answer to another question was taken as "how bad"
-                # BUG FIX ("two Sarahs"): the canned "how bad is it from 1 to 10?" was glued onto an AI
-                # reply that was already asking its own question. Now ONE voice per reply: if Sarah
-                # already asked something, she asks "how bad" herself next turn (the AI is told about
-                # the symptom through checklist.symptom_follow_up). Only after 2 such turns, or when her
-                # reply asks nothing, does the app add the short question.
-                if keyword_pattern("severity_asked").search(reply):
-                    check["asked"] = True
-                elif "?" in reply and check.get("ai_turns", 0) < 2:
-                    check["ai_turns"] = check.get("ai_turns", 0) + 1
-                else:
-                    reply += "\n\n" + advice("symptom_followup_ask", lang)
-                    check["asked"] = True
+                reply = symptom_followup(check, reply, lang, getattr(
+                    get_settings().check_ins, "symptom_followup_max_turns", SYMPTOM_FOLLOWUP_TURNS))
             convo.pop("symptom_result", None)
             asking = talk.get("asking")
             if asking and not asks_about(reply, asking):
@@ -1094,7 +1173,7 @@ class ConversationService:
             plan = plan_turn(record, text)
             self._merge_ai_updates(plan, ai_result)
             message = next(m for m in record["messages"] if m["id"] == message_id)
-            if gated:
+            if gated and not only_a_medication_question(text, layer1, (ai_result or {}).get("medication_question")):
                 self._start_symptom_check(record, message_id, layer2)
             flag = None
             if decision["final_tier"]:
@@ -1225,6 +1304,12 @@ class ConversationService:
         return empty / len(said) >= 0.75 and not meaningful_goal
 
     def make_care_plan(self, patient_id, channel="chat"):
+        # BUG FIX: on a call the plan is written AFTER Sarah's goodbye (the AI takes ~15 s), and its
+        # "your care plan is ready ... ask me questions here" was added to the call, so she spoke again
+        # after "Take care!". Its message always goes to the chat: seen there, never said after goodbye.
+        if channel == "call":
+            debug_log.log("careplan", "plan made after a call: its message goes to the chat, not the call")
+        channel = "chat"
         record = self.store.load(patient_id)
         if self.too_little_to_plan(record):
             debug_log.log("careplan", "too little information for a care plan: pharmacist asked to call instead")

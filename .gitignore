@@ -21,3 +21,7 @@ pillway_data/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# The double-click Windows app (python app/tools/build_windows_app.py)
+build/
+dist/

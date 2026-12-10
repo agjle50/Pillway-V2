@@ -3,6 +3,8 @@
 Called by: PillwayApp.render() when nobody is signed in, and "Sign out" in the profile menu.
 """
 
+import sys
+
 from config import get_settings
 
 from .theme import BORDER, INK, NAVY, RED, SURFACE, TEXT_DARK, TEXT_MUTED, WHITE
@@ -46,9 +48,10 @@ class LoginMixin:
             self.text(ix + self.S(60), y + card_h / 2 - self.S(18), title, 26, INK, "bold", tag=tag)
             self.text(ix + self.S(60), y + card_h / 2 + self.S(22), sub, 13, TEXT_MUTED, tag=tag)
             self.clickable(tag, lambda r=role: self.sign_in(r))
-        self.text(cx, self.S(240) + 2 * (card_h + self.S(26)) + self.S(20),
-                  "Tip: run  python Pillway.py --role patient  and  --role pharmacist  in two windows side by side.",
-                  11, TEXT_MUTED, anchor="center")
+        if not getattr(sys, "frozen", False):      # a developer tip: not in the double-click app
+            self.text(cx, self.S(240) + 2 * (card_h + self.S(26)) + self.S(20),
+                      "Tip: run  python Pillway.py --role patient  and  --role pharmacist  in two windows side "
+                      "by side.", 11, TEXT_MUTED, anchor="center")
 
     def sign_in(self, role):
         self.role = role

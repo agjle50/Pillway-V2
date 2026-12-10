@@ -26,6 +26,21 @@ def voice_typing_may_listen(app):
             and time.monotonic() >= getattr(app, "_read_aloud_deaf_until", 0.0))
 
 
+
+def explain_send_failure(app, patient_id, message, sent_before):
+    """Sarah's turn failed (runs in the background thread). Tell the truth: if the patient's message
+    really is saved, say so; if not, say it didn't go through and put it back in the message box.
+    BUG FIX: the toast always said "Your message is saved", even when it was lost."""
+    name = get_settings().branding.assistant_name
+    try:
+        mine = [m for m in app.store.load(patient_id)["messages"] if m["role"] == "patient"]
+    except Exception:
+        mine = []
+    if any(m.get("text") == message for m in mine[sent_before:]):
+        return app.t("chat.reply_failed").replace("{assistant}", name)
+    app._unsent_chat.append(message)
+    return app.t("chat.send_failed").replace("{assistant}", name)
+
 class ChatActionsMixin:
     @property
     def chat_placeholder(self):
@@ -104,12 +119,38 @@ class ChatActionsMixin:
             self.chat_entry.delete(0, tk.END)
         self.chat_draft = ""
         self.chat_focus_requested = True
-        self.service.busy.add(self.patient_id)  # show "typing" straight away
+        self.service.busy.add(self.patient_id)
+        from .chat import start_pacing
+        record = self.store.load(self.patient_id)
+        start_pacing(self, record)   # she reads it first, then the dots show
         debug_log.log("chat", "sent to Sarah", text=debug_log.snippet(message))
         patient_id = self.patient_id
+        sent_before = sum(1 for m in record["messages"] if m["role"] == "patient")
         self.run_in_background(lambda: self.service.handle_message(patient_id, message, "chat"),
-                               "Sarah couldn't reply just now. Your message is saved; please try again.")
+                               lambda _error: explain_send_failure(self, patient_id, message, sent_before))
         self.render()
+
+    def restore_unsent_chat(self):
+        """A message that never reached Sarah goes back in the message box, so the patient just
+        presses send again (it used to vanish while the toast said it was saved)."""
+        unsent = []
+        while self._unsent_chat:
+            unsent.append(self._unsent_chat.pop(0))
+        text = " ".join(unsent).strip()
+        if not text:
+            return
+        entry = self.chat_entry
+        if entry is not None and entry.winfo_exists():
+            current = entry.get()
+            current = "" if current == self.chat_placeholder else current
+            text = f"{text} {current}".strip()
+            entry.delete(0, tk.END)
+            entry.insert(0, text)
+            entry.configure(fg=TEXT_DARK)
+        else:
+            draft = "" if self.chat_draft == self.chat_placeholder else (self.chat_draft or "")
+            text = f"{text} {draft}".strip()
+        self.chat_draft = text
 
     def send_quick_reply(self, text):
         self.send_chat_message(text=text)

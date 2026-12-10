@@ -10,6 +10,7 @@ The rules that protect patients live here:
 Every decision is written to the audit log.
 """
 
+import re
 from datetime import datetime, timedelta
 
 from ..storage import audit_log
@@ -41,7 +42,23 @@ def decide(layer1, layer2, ai_status):
         "matched_words": layer1.matched_words,
         "readings": [r for r in layer1.readings if r.get("tier")],
         "context_topics": sorted({m.topic for m in layer1.matches if m.tier == 3 and not m.negated}),
+        "low_sugar": is_low_sugar(layer1),
     }
+
+
+def is_low_sugar(layer1):
+    """A LOW blood sugar: a reading under [safety] blood_sugar_low, or low-sugar words ("shaky, I think
+    I'm low"). Sarah then says what to do right now (bug 10). Off with [safety] low_sugar_first_aid."""
+    from config import get_settings
+    safety = get_settings().safety
+    if not safety.low_sugar_first_aid:
+        return False
+    if any(r.get("kind") == "blood sugar" and r.get("mmol") is not None and r["mmol"] < safety.blood_sugar_low
+           for r in layer1.readings):
+        return True
+    from .safety_rules import load_buzzwords
+    topics = set(load_buzzwords().get("flag_policy", {}).get("low_sugar_topics", []))
+    return any(m.topic in topics and not m.negated and m.tier in (1, 2) for m in layer1.matches)
 
 
 def _reason(layer1, layer2, ai_status, final):
@@ -59,8 +76,29 @@ def _reason(layer1, layer2, ai_status, final):
     return ("; ".join(parts) or "Flagged by safety rules") + note
 
 
+def what_sarah_asked(record, flag):
+    """The questions Sarah really asked in her reply right after the flagged message ("" if she asked
+    none, or hasn't replied yet). BUG FIX: the card showed the word list's whole set of suggested
+    questions as "Sarah asked", but she asks only one, like a person would (reply_builder)."""
+    messages = record.get("messages", [])
+    ids = [m.get("id") for m in messages]
+    if flag.get("message_id") not in ids:
+        return ""
+    for message in messages[ids.index(flag["message_id"]) + 1:]:
+        if message.get("role") == "patient":
+            return ""
+        if message.get("role") == "sarah":
+            return " ".join(q.strip() for q in re.findall(r"[^.!?\n]*\?", message.get("text", "")))
+    return ""
+
+
 def _primary_topic(layer1, layer2):
     live = sorted((m for m in layer1.matches if not m.negated and m.tier in (1, 2)), key=lambda m: m.tier)
+    ai_topic = (layer2 or {}).get("topic") if (layer2 or {}).get("is_concern") else ""
+    if live and ai_topic and (layer2.get("tier") or 9) < live[0].tier:
+        # BUG FIX: the AI found something MORE serious than the word list did ("droopy face + weak arm":
+        # word list "tiredness or weakness", AI "signs of stroke"). Name the card after the serious one.
+        return ai_topic
     if live:
         return live[0].topic
     if any(r.get("tier") for r in layer1.readings):
