@@ -7,6 +7,8 @@ saved", an A1C target of 6.5% that contradicted the approved plan, "Not recorded
 Words live in data/consult_summary.json.
 """
 
+import re
+
 from . import care_plan as plans
 from .content import load
 
@@ -54,6 +56,7 @@ def patient_concerns(record):
         if update.get("type") == "symptom":
             text = str(update.get("text") or "")
             text = text.split(":", 1)[1].strip() if ":" in text[:12] else text
+            text = re.sub(r"\s*\(asked how bad[^)]*\)", "", text).strip()   # internal note
             if text and text not in out:
                 out.append(text)
     for flag in record.get("flags") or []:

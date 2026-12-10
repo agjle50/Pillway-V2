@@ -31,6 +31,7 @@ def finished_record():
         }},
         "summary_updates": [
             {"type": "symptom", "text": "Symptom: foot wound or sore"},
+            {"type": "symptom", "text": 'Symptom: tiredness (asked how bad: "about a 4 out of 10"; no alert)'},
             {"type": "lifestyle", "text": "Lifestyle: diet mostly pasta and bread, few vegetables"},
         ],
         "flags": [{"status": "open", "text": "I have a sore on my foot that won't heal"}],
@@ -63,6 +64,8 @@ class ConsultRecordTests(unittest.TestCase):
         concerns = " ".join(consult_summary.patient_concerns(finished_record()))
         self.assertIn("foot wound or sore", concerns)
         self.assertNotIn("Symptom:", concerns, "the internal prefix is not shown")
+        self.assertIn("tiredness", concerns)
+        self.assertNotIn("no alert", concerns, "internal notes are not shown to the pharmacist as concerns")
         self.assertIn("walk more", concerns, "the patient's own goal is part of what matters to them")
 
     def test_take_home_summary_is_the_patients_own_plan(self):

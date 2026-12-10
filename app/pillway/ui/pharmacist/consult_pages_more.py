@@ -45,7 +45,7 @@ class ConsultPagesMoreMixin:
         pad = self.S(18)
         text = "\n".join(f"•  {item}" for item in items) if items else empty
         item = self.c.create_text(x + pad, y + self.S(48), text=text, anchor="nw", width=width - pad * 2,
-                                  fill=TEXT_DARK if items else TEXT_MUTED, font=self.font(10), spacing=self.S(5))
+                                  fill=TEXT_DARK if items else TEXT_MUTED, font=self.font(10))
         box = self.c.bbox(item) or (0, 0, 0, y + self.S(60))
         bottom = max(y + min_h, box[3] + self.S(20))
         self._doctor_card(x, y, width, bottom - y, title)
