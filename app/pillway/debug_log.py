@@ -13,13 +13,26 @@ Privacy: lines can contain short snippets of what was heard/said (cut to 80 char
 you can debug speech problems. They are printed only, never saved or sent anywhere.
 """
 
+import atexit
 import sys
 import threading
 import time
 
 _forced = {"on": None}          # set by --debug; None means "use the config"
 _lock = threading.Lock()
+_closing = {"on": False}        # the program is ending: no more lines
 MAX_TEXT = 80
+
+
+def _stop_at_exit():
+    """BUG FIX: "Fatal Python error: _enter_buffered_busy" when the program ended while a background
+    thread (voice, speech, AI) was half-way through a line. Taking the lock waits for that line to
+    finish; after this no thread starts a new one, so Python can close the terminal output safely."""
+    with _lock:
+        _closing["on"] = True
+
+
+atexit.register(_stop_at_exit)
 
 
 def force(on=True):
@@ -53,6 +66,8 @@ def log(area, message, **details):
     extra = " ".join(f"{key}={value}" for key, value in details.items() if value is not None)
     line = f"{stamp} [{area:<8}] {message}" + (f"  ({extra})" if extra else "")
     with _lock:
+        if _closing["on"] or sys.is_finalizing():
+            return
         try:
             print(line, file=sys.stderr, flush=True)
         except Exception:  # a closed terminal must never crash the app
