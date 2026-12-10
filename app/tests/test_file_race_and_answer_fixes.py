@@ -185,8 +185,9 @@ class CallLoopSurvivesTests(unittest.TestCase):
         app = call_app(reply_ready=True)
         app.store = SimpleNamespace(load=mock.Mock(side_effect=PermissionError(13, "Permission denied")))
         app.patient_id, app.render = "maria", mock.Mock()
-        PillwayApp._tick_call(app)               # must not raise, and must come back in 75 ms
-        app.after.assert_called_with(75, app._tick_call)
+        PillwayApp._tick_call(app)               # must not raise, and must come back next tick
+        from pillway.ui.patient.call_audio import call_tick_ms
+        app.after.assert_called_with(call_tick_ms(), app._tick_call)
         self.assertTrue(app.call_state.get("reply_ready"))    # the new reply is picked up next time
 
     def test_a_closed_call_is_not_restarted(self):

@@ -199,6 +199,8 @@ popup_backdrop_opacity = 0.35
 call_notice_seconds = 6
 # Smooth animations (page fade-ins, call start/end, equalizers, words appearing). false = instant.
 animations = true
+# Health questionnaire: how long the next question takes to slide in (seconds; 0 = no slide).
+intake_slide_seconds = 0.3
 # 1.0 = normal speed, 2.0 = twice as fast, 0.5 = half speed.
 animation_speed = 1.0
 # Milliseconds between animation frames (16 = about 60 per second; 33 = 30, lighter on old computers).
@@ -288,7 +290,7 @@ call_enabled = true
 #             Not set up, or no internet: this computer's own speech recognition is used instead.
 # "none"    = no microphone; the call uses the scripted demo lines.
 speech_to_text_engine = "auto"
-# ---- Cloudflare speech (only used when speech_to_text_engine = "cloudflare") ----
+# ---- Cloudflare speech (only used when speech_to_text_engine = "auto") ----
 # Which Cloudflare Whisper model writes down the patient's words.
 cloudflare_model = "@cf/openai/whisper-large-v3-turbo"
 # Seconds to wait for Cloudflare before using this computer's Whisper for that sentence instead.
@@ -436,8 +438,14 @@ captions_follow_voice = true
 # The fastest Sarah's words may ever appear (words per second), even if the voice says it is further
 # along. Stops a whole sentence popping up at once. She speaks about 2.7 a second.
 caption_max_words_per_second = 5.0
-# How fast YOUR words appear one by one once they are written down (words per second; 0 = all at once).
-you_caption_words_per_second = 9.0
+# How fast YOUR words appear one by one once they are written down (words per second; 0 = all at
+# once, the moment they are written down).
+you_caption_words_per_second = 0.0
+# How long each new caption word takes to fade in (seconds). 0 = it just appears.
+caption_fade_seconds = 0.1
+# How often the call screen updates the captions and the moving bars (milliseconds). 33 = 30 times
+# a second (smooth, instant-feeling). Raise it (e.g. 75) if a very slow computer struggles.
+screen_update_ms = 33
 # true = your words appear on screen while you are still talking (then are replaced by the final,
 # most accurate version when you stop).
 live_transcript = true

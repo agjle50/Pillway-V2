@@ -36,6 +36,11 @@ from ...voice.tts import speak, stop as stop_speaking
 # filler ("One moment, let me think.") instead of leaving silence. The fillers are voiced in advance
 # when the call starts, so they play instantly.
 FILLER_AFTER_SECONDS = 4.0   # only for unusually slow replies (normal ones take ~1.5 s)
+def call_tick_ms():
+    """How often the call screen updates (ms): [call] screen_update_ms."""
+    return int(getattr(get_settings().call, "screen_update_ms", 33))
+
+
 def fillers(lang):
     """Sarah's "one moment" lines (data/keywords.json "call_fillers")."""
     from ...core.content import keywords
@@ -386,7 +391,7 @@ class CallAudioMixin:
                 debug_log.log("call", "call step failed, carrying on", error=note)
         finally:
             if self.call_open and self.call_state and getattr(self, "_call_poll_job", None) is None:
-                self._call_poll_job = self.after(75, self._tick_call)
+                self._call_poll_job = self.after(call_tick_ms(), self._tick_call)
 
     def _update_call_widgets(self):
         """Animate the equalizer, Sarah's mouth, the live captions, the call notice and the timer."""
