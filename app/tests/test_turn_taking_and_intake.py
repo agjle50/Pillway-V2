@@ -710,6 +710,29 @@ class CaptionSyncTests(unittest.TestCase):
             self.assertEqual(int(reveal["words"]), 3)            # then the rest, at talking speed
 
 
+    def test_words_wait_for_a_slow_voice_instead_of_running_ahead(self):
+        """BUG FIX: if her voice took over 2 s to start (DeepSeek often takes 1-2 s, sometimes more),
+        the captions gave up on it and ran at reading pace, BEFORE she said anything. They now wait
+        as long as the voice itself does ([call] deepseek_voice_first_audio_seconds)."""
+        app = self.make()
+        with patch("pillway.ui.patient.call_audio.speak"), \
+                patch("pillway.ui.patient.call_audio.get_settings", return_value=SimpleNamespace(
+                    call=SimpleNamespace(live_captions=True, caption_words_per_second=2.7,
+                                         deepseek_voice_first_audio_seconds=8))):
+            app._reveal_add("m1")
+            PillwayApp._speak_on_call(app, "Hi there Maria.", ["m1"])
+            reveal = app.call_state["reveal"]
+            app._advance_reveal()
+            reveal["since"] = time.monotonic() - 3.0               # 3 s and still no sound
+            app.call_state["reveal_tick"] = time.monotonic() - 0.5
+            app._advance_reveal()
+            self.assertEqual(reveal["words"], 0)                    # nothing shown before she speaks
+            reveal["since"] = time.monotonic() - 9.0               # the voice gave up: read along
+            app.call_state["reveal_tick"] = time.monotonic() - 0.5
+            app._advance_reveal()
+            self.assertGreater(reveal["words"], 0)
+
+
 class YourWordsOneByOneTests(unittest.TestCase):
     """The patient's own answer appears word by word too (it used to pop up whole)."""
 

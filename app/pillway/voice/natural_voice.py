@@ -85,8 +85,23 @@ def _say_right(text):
     sometimes read "1 to 10" in Chinese. Tested on the real voice with Whisper listening back: a
     capital "It" and number words were read right 40 times out of 40. (Captions keep the normal text.)"""
     text = re.sub(r"\bit\b", "It", text)
+    text = _respell(text)
     return re.sub(r"(?<![\d.,])(10|\d) to (10|\d)(?![\d]|[.,]\d)",
                   lambda m: f"{_NUMBER_WORDS[int(m.group(1))]} to {_NUMBER_WORDS[int(m.group(2))]}", text)
+
+
+def _respell(text):
+    """Words the voice misreads, spelled the way it reads them right (data/keywords.json
+    "voice_respellings", tested on the real voice): "Ugh, rough." -> "Ugg, ruff."."""
+    from ..core.content import keywords
+    try:
+        spellings = keywords("voice_respellings")
+    except (KeyError, OSError, ValueError):
+        return text
+    for word, spoken in spellings.items():
+        text = re.sub(rf"\b{re.escape(word)}\b", lambda m, s=spoken: s[:1].upper() + s[1:] if m.group(0)[:1].isupper()
+                      else s, text, flags=re.I)
+    return text
 
 
 # Replies up to this many characters are voiced in ONE piece: no gaps or pauses between parts.

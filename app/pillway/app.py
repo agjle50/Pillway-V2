@@ -469,10 +469,8 @@ class PillwayApp(
             if frame and frame.winfo_exists():
                 frame.destroy()
             setattr(self, attribute, None)
-        for frame in self.embedded_frames:
-            if frame.winfo_exists():
-                frame.destroy()
-        self.embedded_frames = []
+        # (self.embedded_frames: kept until the redraw is done, so a scrolling area in the same place
+        # is reused instead of rebuilt: see start_redraw_keeping_scrolls in scroll_area.py)
         self.chat_message_canvas = None
         self.chat_scrollbar = None
 
@@ -490,7 +488,7 @@ class PillwayApp(
             self.chat_entry is not None and self.chat_entry.winfo_exists() and self.focus_get() == self.chat_entry)
         self.chat_focus_requested = False
         self._clear_embedded_widgets()
-        self.c.delete("all")
+        self.start_redraw_keeping_scrolls()     # BUG FIX (blinking text): scrolling areas are kept
         smooth.forget(self.c)
         w, h = max(self.c.winfo_width(), 1), max(self.c.winfo_height(), 1)
         self.w, self.h = w, h
@@ -498,6 +496,7 @@ class PillwayApp(
         self.sw = self.S(300)  # sidebar width
         if self.role is None:
             self.draw_login()
+            self.drop_unused_scrolls()
             return
         self.refresh_record()
         self.draw_sidebar()
@@ -540,6 +539,7 @@ class PillwayApp(
         self.lift_popover()
         if self.dropdown:
             self.draw_dropdown()
+        self.drop_unused_scrolls()
         if restore_chat_focus and self.chat_open and self.chat_entry:
             self.chat_entry.focus_set()
             self.chat_focus_in()

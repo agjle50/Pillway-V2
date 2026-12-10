@@ -19,6 +19,7 @@ How (from api-docs.deepseek.com, "Text to Speech"):
 Playback uses `sounddevice`, already installed for the microphone: nothing new to install.
 """
 
+import array
 import collections
 import json
 import threading
@@ -139,12 +140,31 @@ def _piece_pause():
 
 def prepare(text):
     """Start voicing `text` now (or return the stream already started for the same text)."""
-    from .natural_voice import chunks_for
     first = None
-    for chunk in chunks_for(text, "en"):
+    for chunk in voice_pieces(text):
         stream = _get(chunk)
         first = first or stream
     return first
+
+
+def voice_pieces(text):
+    """The requests her reply is voiced in. BUG FIX (her accent changed mid-reply): every request is
+    voiced afresh and can sound a little different (the same sentence voiced 5 times varied 8% in
+    pitch), so the whole reply is ONE request ([call] deepseek_voice_one_piece). If its start was
+    already voiced early (the AI's part, before the app added a line), that is reused, and only the
+    rest is a second request."""
+    from .natural_voice import chunks_for
+    pieces = chunks_for(text, "en")
+    if len(pieces) < 2 or not getattr(get_settings().call, "deepseek_voice_one_piece", True):
+        return pieces
+    whole = " ".join(pieces)
+    with _lock:
+        early = [key for key in _streams if len(key) < len(whole) and whole.startswith(key + " ")
+                 and _streams[key].error is None]
+    if early:
+        start = max(early, key=len)
+        return [start, whole[len(start) + 1:]]
+    return [whole]
 
 
 def _get(chunk):
@@ -158,6 +178,27 @@ def _get(chunk):
         return stream
 
 
+QUIET = 600          # a sample below this (out of 32768) is silence, not her voice
+
+
+def _quiet_edges(edges, index, audio, done):
+    """(silent bytes before her first word, silent bytes after her last word) of one piece, found
+    once and remembered in `edges`. Before her voice has started, all of it so far is the lead."""
+    lead, trail = edges.get(index, (None, None))
+    if lead is None:
+        samples = array.array("h", bytes(audio[:len(audio) // 2 * 2]))
+        first = next((i for i, sample in enumerate(samples) if abs(sample) > QUIET), None)
+        if first is None:
+            return len(audio), 0
+        lead = first * 2
+    if trail is None and done:
+        samples = array.array("h", bytes(audio[:len(audio) // 2 * 2]))
+        last = next((i for i in range(len(samples) - 1, -1, -1) if abs(samples[i]) > QUIET), len(samples) - 1)
+        trail = (len(samples) - 1 - last) * 2
+    edges[index] = (lead, trail)
+    return lead, trail or 0
+
+
 END_PADDING = 0.3    # seconds of silence after her last word (see speak())
 BYTES_PER_CHAR = BYTES_PER_SECOND / 14.5   # about how much audio one written letter becomes (a guess
                                            # used only while a piece is still arriving)
@@ -169,8 +210,7 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
     on_progress(fraction, at): how far through `text` (0..1, by letters) the voice will be at the
     moment `at` (time.monotonic()). Lets the captions show each word exactly as it is heard."""
     import sounddevice
-    from .natural_voice import chunks_for
-    chunks = chunks_for(text, "en")
+    chunks = voice_pieces(text)
     if not chunks:
         return
     streams = [_get(chunk) for chunk in chunks]          # all pieces start fetching at once
@@ -185,6 +225,8 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
     played_any = False
     unfinished = None
     letters = [max(1, len(chunk)) for chunk in chunks]
+    edges = {}                                           # piece index -> its quiet start / end (bytes)
+    caption_lag = float(getattr(call, "caption_delay_seconds", 0.0))
     with sounddevice.RawOutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16") as out:
         delay = _output_delay(out)      # sound written now is HEARD this much later
         # BUG FIX: when the sound card swallowed a big piece of audio at once, every word looked
@@ -226,10 +268,17 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
                     position += size
                     if on_progress:
                         with stream.changed:
-                            whole = len(stream.audio) if stream.done.is_set() else \
+                            done_fetching = stream.done.is_set()
+                            whole = len(stream.audio) if done_fetching else \
                                 max(len(stream.audio), letters[index] * BYTES_PER_CHAR)
-                        done_letters = sum(letters[:index]) + letters[index] * min(1.0, position / whole)
-                        _report(on_progress, done_letters / sum(letters), at)
+                            lead, trail = _quiet_edges(edges, index, stream.audio, done_fetching)
+                        # BUG FIX (captions ran ahead of her voice): only the VOICED part counts (her
+                        # audio starts with ~0.2 s of silence), and the progress is timed at the END
+                        # of this piece of sound, when all of it has been heard.
+                        voiced = max(0.0, min(1.0, (position - lead) / max(1, whole - lead - trail)))
+                        done_letters = sum(letters[:index]) + letters[index] * voiced
+                        _report(on_progress, done_letters / sum(letters),
+                                at + size / BYTES_PER_SECOND + caption_lag)
                 elif finished:
                     break
                 else:

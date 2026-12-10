@@ -34,8 +34,49 @@ def safe_tag(tag):
 
 
 class ScrollAreaMixin:
+    # BUG FIX (text blinking): every redraw destroyed each scrolling area (a real window inside the
+    # app) and built a new one, which Windows shows empty for a split second before its words are
+    # drawn. Now an area in the same place is KEPT across a redraw and only its contents are redrawn.
+
+    def start_redraw_keeping_scrolls(self):
+        """Clear the main canvas for a redraw, but keep the scrolling areas for make_scroll() to reuse."""
+        self._spare_scrolls = list(getattr(self, "_spare_scrolls", [])) + list(self.embedded_frames)
+        self.embedded_frames = []
+        keep = set(self.c.find_withtag("scroll_window"))
+        gone = [item for item in self.c.find_all() if item not in keep]
+        if gone:
+            self.c.delete(*gone)
+
+    def drop_unused_scrolls(self):
+        """After a redraw: remove the kept scrolling areas this screen didn't use."""
+        for frame in getattr(self, "_spare_scrolls", []):
+            window = getattr(frame, "_window_item", None)
+            if window:
+                self.c.delete(window)
+            if frame.winfo_exists():
+                frame.destroy()
+        self._spare_scrolls = []
+
+    def _reuse_scroll(self, x1, y1, x2, y2, bg):
+        key = (round(x1), round(y1), round(x2), round(y2), bg)
+        for frame in getattr(self, "_spare_scrolls", []):
+            if getattr(frame, "_scroll_key", None) == key and frame.winfo_exists():
+                self._spare_scrolls.remove(frame)
+                canvas = frame._scroll_canvas
+                canvas.delete("all")
+                canvas._kept = True                      # it has been on screen: its size is known
+                canvas.yview_moveto(0)                   # as a new area would start
+                self.c.coords(frame._window_item, x1, y1)   # (the page may have scrolled it)
+                self.c.itemconfigure(frame._window_item, state="normal", tags=("scroll_window",))
+                self.embedded_frames.append(frame)
+                return canvas
+        return None
+
     def make_scroll(self, x1, y1, x2, y2, bg=PAGE_BG):
         """Create a scrollable canvas in the box. Draw on the returned canvas, then call finish_scroll()."""
+        reused = self._reuse_scroll(x1, y1, x2, y2, bg)
+        if reused is not None:
+            return reused
         frame = tk.Frame(self, bg=bg, bd=0, highlightthickness=0)
         canvas = tk.Canvas(frame, bg=bg, bd=0, highlightthickness=0, yscrollincrement=max(1, int(self.S(20))))
         bar_w = max(8, int(self.S(12)))
@@ -56,7 +97,10 @@ class ScrollAreaMixin:
         bar.bind("<MouseWheel>", wheel)
         canvas.bind("<Button-4>", lambda _e: self._wheel(canvas, -step_px))
         canvas.bind("<Button-5>", lambda _e: self._wheel(canvas, step_px))
-        self.c.create_window(x1, y1, window=frame, anchor="nw", width=max(1, int(x2 - x1)), height=max(1, int(y2 - y1)))
+        frame._window_item = self.c.create_window(x1, y1, window=frame, anchor="nw", width=max(1, int(x2 - x1)),
+                                                  height=max(1, int(y2 - y1)), tags=("scroll_window",))
+        frame._scroll_key = (round(x1), round(y1), round(x2), round(y2), bg)
+        frame._scroll_canvas = canvas
         self.embedded_frames.append(frame)
         return canvas
 
@@ -72,7 +116,10 @@ class ScrollAreaMixin:
         height = max(content_height, y2 - y1)
         canvas.configure(scrollregion=(0, 0, int(x2 - x1), int(height)))
         if keep_bottom:
-            self.after_idle(lambda: canvas.winfo_exists() and canvas.yview_moveto(1.0))
+            if getattr(canvas, "_kept", False):
+                canvas.yview_moveto(1.0)       # a kept area: straight to the newest, no jump on screen
+            else:                              # a brand-new one only knows its size once shown
+                self.after_idle(lambda: canvas.winfo_exists() and canvas.yview_moveto(1.0))
 
     # ---- drawing on any canvas ------------------------------------------------------------
 
