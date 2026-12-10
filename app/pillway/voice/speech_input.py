@@ -5,6 +5,7 @@ import queue
 import shutil
 import tempfile
 import threading
+import time
 import urllib.request
 import zipfile
 from array import array
@@ -112,7 +113,29 @@ def audio_level(raw_bytes):
     return min(1.0, rms / 6000)
 
 
+_device_cache = {}
+
+
+def forget_devices():
+    """Scan the microphones again next time (e.g. one was just plugged in)."""
+    _device_cache.clear()
+
+
 def input_devices():
+    """[(index, name)] of microphones that work at 16 kHz. Testing each one takes Windows tens of
+    milliseconds, so the list is kept for [call] device_list_cache_seconds (BUG FIX: the
+    Microphone page rescanned on every redraw and took ~0.45 s to draw)."""
+    from config import get_settings
+    keep = float(getattr(get_settings().call, "device_list_cache_seconds", 10.0))
+    cached = _device_cache.get("list")
+    if cached and time.monotonic() - cached[0] < keep:
+        return list(cached[1])
+    supported = _scan_input_devices()
+    _device_cache["list"] = (time.monotonic(), supported)
+    return list(supported)
+
+
+def _scan_input_devices():
     try:
         import sounddevice
     except (ImportError, OSError) as error:

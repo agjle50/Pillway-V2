@@ -446,6 +446,9 @@ caption_fade_seconds = 0.1
 # How often the call screen updates the captions and the moving bars (milliseconds). 33 = 30 times
 # a second (smooth, instant-feeling). Raise it (e.g. 75) if a very slow computer struggles.
 screen_update_ms = 33
+# The list of microphones is checked again at most this often (seconds). Checking takes Windows a
+# moment per microphone, so the Microphone page stays fast. 0 = check on every redraw.
+device_list_cache_seconds = 10.0
 # true = your words appear on screen while you are still talking (then are replaced by the final,
 # most accurate version when you stop).
 live_transcript = true
