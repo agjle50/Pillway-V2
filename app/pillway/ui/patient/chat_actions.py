@@ -115,8 +115,22 @@ class ChatActionsMixin:
         # BUG FIX (audit B1): a quick reply or voice typing could send "   ", which left "Sarah is
         # responding" on forever. Every message is trimmed, wherever it comes from.
         message = (text if text is not None else (self.chat_entry.get() if self.chat_entry else "")).strip()
-        if not message or message == self.chat_placeholder or self.patient_id in self.service.busy:
+        if not message or message == self.chat_placeholder:
             return
+        if self.patient_id in self.service.busy:
+            if text is not None:
+                # BUG FIX (audit B12): a quick reply pressed while Sarah was busy vanished. It goes in
+                # the message box instead, to send in a moment.
+                from ...core.content import advice
+                self._unsent_chat.append(message)
+                self.flash(advice("wait_for_sarah", self.lang))
+            return
+        limit = int(getattr(get_settings().patient, "max_message_chars", 2000))
+        if len(message) > limit:
+            # BUG FIX (audit B13): a 2,000-word paste went straight to the AI. It's cut, kindly.
+            from ...core.content import advice
+            message = message[:limit].rstrip()
+            self.flash(advice("message_cut", self.lang, chars=limit))
         if self.chat_entry:
             self.chat_entry.delete(0, tk.END)
         self.chat_draft = ""

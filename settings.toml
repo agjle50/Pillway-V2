@@ -282,6 +282,9 @@ quick_replies = true
 # fit the patient's conditions (diabetes and/or high blood pressure) are asked. Main concerns, the goal and
 # (for diabetes) the foot question are always kept.
 max_questions_per_check_in = 12
+# The longest message the patient can send Sarah (characters). A longer paste is cut here, and the
+# patient is told kindly. About 2000 = a long page of text.
+max_message_chars = 2000
 demo_username = "maria"
 demo_password = "demo"
 
@@ -690,6 +693,10 @@ data_folder = ""
 # is reading it (e.g. right after you press send). Instead of losing the message, saving and reading
 # wait and try again for up to this many seconds. 0 = never retry (not recommended on Windows).
 file_busy_retry_seconds = 2.0
+# Each patient file keeps a "last good copy" (name.json.last), refreshed at most this often (seconds).
+# If the file is ever damaged, that copy is put back instead of starting the patient from scratch.
+# 0 = no copy.
+last_good_copy_every_seconds = 60
 
 
 # -----------------------------------------------------------------------------

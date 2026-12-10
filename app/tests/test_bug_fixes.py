@@ -150,5 +150,96 @@ class SaidOverSarahTests(unittest.TestCase):
         self.run_call("fasting sugar of 7.8 is a bit above target").assert_not_called()
 
 
+class QuestionnaireUnitsTests(unittest.TestCase):
+    """B9: the questionnaire refused "78 kg", "172 lbs" and "5'4", and called "1.62" (metres) unusual."""
+
+    def check(self, **answers):
+        from pillway.core import intake
+        use_temp_settings()
+        form = {"checks_bp": "no", "tobacco": "no", "weight_unit": "kg", "height_unit": "cm"}
+        form.update(answers)
+        return intake.validate(form)
+
+    def test_weights_with_units(self):
+        for text, unit, kg in (("78 kg", "kg", 78), ("172 lbs", "kg", 78.0), ("172", "lb", 78.0),
+                               ("78kg", "lb", 78), ("78,5", "kg", 78.5)):
+            clean, errors = self.check(weight=text, weight_unit=unit)
+            self.assertEqual(errors, {}, text)
+            self.assertAlmostEqual(clean["weight_kg"], kg, delta=0.1, msg=text)
+
+    def test_heights_with_units(self):
+        for text, unit, cm in (("5'4", "cm", 163), ("5 ft 4", "cm", 163), ("5'4\"", "in", 163),
+                               ("1.62", "cm", 162), ("1,62 m", "cm", 162), ("162 cm", "in", 162), ("64", "in", 163)):
+            clean, errors = self.check(height=text, height_unit=unit)
+            self.assertEqual(errors, {}, text)
+            self.assertEqual(clean["height_cm"], cm, text)
+
+    def test_nonsense_is_still_refused(self):
+        self.assertIn("weight", self.check(weight="heavy")[1])
+        self.assertIn("height", self.check(height="tall")[1])
+        self.assertIn("height", self.check(height="1.62", height_unit="in")[1])     # 1.62 inches: no
+
+
+class SendLimitsTests(unittest.TestCase):
+    """B12: a quick reply pressed while Sarah was busy vanished. B13: no length limit."""
+
+    def window(self, busy=False):
+        use_temp_settings()
+        sent, flashes = [], []
+        return SimpleNamespace(role="patient", chat_entry=None, chat_placeholder="Type a message", lang="en",
+                               patient_id="maria", service=SimpleNamespace(busy={"maria"} if busy else set()),
+                               _unsent_chat=[], flash=flashes.append, sent=sent, flashes=flashes,
+                               run_in_background=lambda *a: sent.append(a))
+
+    def test_a_quick_reply_while_she_is_busy_goes_in_the_box(self):
+        from pillway.ui.patient.chat_actions import ChatActionsMixin
+        window = self.window(busy=True)
+        ChatActionsMixin.send_chat_message(window, text="Yes, now is fine")
+        self.assertEqual(window._unsent_chat, ["Yes, now is fine"])
+        self.assertTrue(window.flashes)
+
+    def test_a_very_long_message_is_cut(self):
+        from pillway.core.conversation_service import ConversationService
+        use_temp_settings()
+        service = ConversationService()
+        service.accept_consent("maria")
+        record = service.handle_message("maria", "word " * 3000)
+        said = [m["text"] for m in record["messages"] if m["role"] == "patient"][-1]
+        self.assertLessEqual(len(said), 2000)
+
+
+class MedicationDetailsTests(unittest.TestCase):
+    """B14: the pharmacist's "Add medication" accepted "Jardiance" as the dose and how often."""
+
+    def test_nonsense_is_caught(self):
+        from pillway.ui.pharmacist.medication_review import medication_problems
+        problems = medication_problems({"name": "Jardiance", "dose": "Jardiance", "frequency": "Jardiance"})
+        self.assertEqual(len(problems), 3)
+
+    def test_normal_details_pass(self):
+        from pillway.ui.pharmacist.medication_review import medication_problems
+        self.assertEqual(medication_problems({"name": "Jardiance", "dose": "10 mg", "frequency": "once a day"}), [])
+        self.assertEqual(medication_problems({"name": "Insulin", "dose": "", "frequency": "as directed"}), [])
+
+
+class DamagedFileTests(unittest.TestCase):
+    """B10: a damaged patient file was moved aside and the patient silently started from scratch."""
+
+    def test_the_last_good_copy_is_put_back(self):
+        from pillway.core.conversation_service import ConversationService
+        settings = use_temp_settings()
+        service = ConversationService()
+        service.accept_consent("maria")
+        service.handle_message("maria", "hi")
+        path = service.store.path("maria")
+        path.with_suffix(".json.last").unlink(missing_ok=True)
+        service.handle_message("maria", "I walk most days")     # makes the copy
+        self.assertTrue(path.with_suffix(".json.last").exists())
+        path.write_text("{ this is not json", encoding="utf-8")  # the file gets damaged
+        record = service.store.load("maria")
+        self.assertTrue(record["consent"]["accepted"])            # not a fresh start
+        self.assertTrue(path.with_suffix(".json.broken").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

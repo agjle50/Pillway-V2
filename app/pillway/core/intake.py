@@ -1,3 +1,4 @@
+import re
 """The first-visit health questionnaire, and the health profile Sarah builds from it.
 
 Called by: ui/patient/intake.py (the screen), core/conversation_service.py (what Sarah knows),
@@ -56,6 +57,44 @@ def needed_at_boot(record):
 
 # ---- checking the answers --------------------------------------------------------------------
 
+# BUG FIX (audit B9): "78 kg", "172 lbs" and "5'4" were refused ("Please enter a number"), and
+# "1.62" (metres) was called unusual. A unit typed in the box wins over the unit picked beside it.
+_WEIGHT = re.compile(r"(\d+(?:\.\d+)?)\s*(kgs?|kilos?|kilograms?|lbs?|pounds?|livres?)?\.?")
+_FEET = re.compile(r"(\d)\s*(?:'|’|ft\.?|feet|foot|pi(?:eds?)?)\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:\"|''|”|in\.?|inch(?:es)?|po(?:uces?)?)?)?")
+_LENGTH = re.compile(r"(\d+(?:\.\d+)?)\s*(cm|m|metres?|meters?|in\.?|inch(?:es)?|po(?:uces?)?|\")?")
+
+
+def _weight_kg(text, unit=None):
+    """Kilograms from "78", "78 kg", "172 lbs" (None if empty, "bad" if not a weight)."""
+    text = str(text or "").strip().lower().replace(",", ".")
+    if not text:
+        return None
+    found = _WEIGHT.fullmatch(text)
+    if not found:
+        return "bad"
+    value, typed = float(found.group(1)), found.group(2) or ""
+    pounds = typed.startswith(("lb", "pound", "livre")) or (not typed and unit == "lb")
+    return value / LB_PER_KG if pounds else value
+
+
+def _height_cm(text, unit=None):
+    """Centimetres from "162", "162 cm", "1.62" / "1.62 m" (metres), "64 in", "5'4", "5 ft 4"."""
+    text = str(text or "").strip().lower().replace(",", ".")
+    if not text:
+        return None
+    feet = _FEET.fullmatch(text)
+    if feet:
+        return (int(feet.group(1)) * 12 + float(feet.group(2) or 0)) * CM_PER_IN
+    found = _LENGTH.fullmatch(text)
+    if not found:
+        return "bad"
+    value, typed = float(found.group(1)), (found.group(2) or "").rstrip(".")
+    if typed in ("m", "metre", "metres", "meter", "meters") or (not typed and unit != "in" and 1.0 <= value <= 2.5):
+        return value * 100
+    if typed in ("in", "inch", "inches", "po", "pouce", "pouces", '"') or (not typed and unit == "in"):
+        return value * CM_PER_IN
+    return value
+
 def _number(text):
     text = str(text or "").strip().replace(",", ".")
     if not text:
@@ -86,20 +125,18 @@ def validate(form, lang="en"):
         else:
             clean["conditions"] = [c for c in picked if c != "unsure"] if len(picked) > 1 else picked
 
-    weight, height = _number(form.get("weight")), _number(form.get("height"))
-    if weight == "bad":
+    kg, cm = _weight_kg(form.get("weight"), form.get("weight_unit")), _height_cm(form.get("height"), form.get("height_unit"))
+    if kg == "bad":
         errors["weight"] = "Entrez un nombre." if fr else "Please enter a number."
-    elif weight is not None:
-        kg = weight / LB_PER_KG if form.get("weight_unit") == "lb" else weight
+    elif kg is not None:
         low, high = LIMITS["weight_kg"]
         if not low <= kg <= high:
             errors["weight"] = "Ce poids semble inhabituel." if fr else "That weight looks unusual. Please check it."
         else:
             clean["weight_kg"] = round(kg, 1)
-    if height == "bad":
+    if cm == "bad":
         errors["height"] = "Entrez un nombre." if fr else "Please enter a number."
-    elif height is not None:
-        cm = height * CM_PER_IN if form.get("height_unit") == "in" else height
+    elif cm is not None:
         low, high = LIMITS["height_cm"]
         if not low <= cm <= high:
             errors["height"] = "Cette taille semble inhabituelle." if fr else "That height looks unusual. Please check it."

@@ -118,6 +118,7 @@ SCHEMA = {
         "text_size": (1.0, float, (0.8, 1.6)),
         "quick_replies": (True, bool, None),
         "max_questions_per_check_in": (10, int, (1, 20)),
+        "max_message_chars": (2000, int, (200, 20000)),
         "demo_username": ("maria", str, None),
         "demo_password": ("demo", str, None),
     },
@@ -269,6 +270,7 @@ SCHEMA = {
     "storage": {
         "data_folder": ("", str, None),
         "file_busy_retry_seconds": (2.0, float, (0.0, 30.0)),
+        "last_good_copy_every_seconds": (60, int, (0, 3600)),
     },
     "dev": {
         "dev_mode": (False, bool, None),

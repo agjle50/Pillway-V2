@@ -640,7 +640,7 @@ class ConversationService:
 
     def handle_message(self, patient_id, text, channel="chat", on_update=None):
         """Process one patient message. Blocking (call it from a worker thread)."""
-        text = (text or "").strip()
+        text = (text or "").strip()[:int(getattr(get_settings().patient, "max_message_chars", 2000))].strip()
         if not text:
             self.busy.discard(patient_id)   # BUG FIX (audit B1): the window set busy; nothing will clear it
             return None

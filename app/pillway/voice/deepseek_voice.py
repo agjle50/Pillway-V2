@@ -284,8 +284,13 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
     wait = getattr(call, "deepseek_voice_first_audio_seconds", 8)
     if not first.wait_for(start_buffer, timeout=wait) or (first.error and not first.audio):
         raise RuntimeError(f"DeepSeek voice unavailable: {first.error or f'no audio in {wait} s'}")
-    _log("DeepSeek voice starts", after_request=f"{time.monotonic() - first.started:.2f}s",
-         first_audio=f"{first.first_audio_after or 0:.2f}s")
+    # BUG FIX (audit B6): a line voiced ahead of time ("One moment, let me think.") was logged as
+    # "after_request=99 s" (timed from when it was made). Ready-made audio is logged as ready.
+    since = time.monotonic() - first.started
+    if since > wait + 1:
+        _log("DeepSeek voice starts", audio="made earlier, ready", made_ago=f"{since:.0f}s")
+    else:
+        _log("DeepSeek voice starts", after_request=f"{since:.2f}s", first_audio=f"{first.first_audio_after or 0:.2f}s")
     played_any = False
     unfinished = None
     letters = [max(1, len(chunk)) for chunk in chunks]

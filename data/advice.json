@@ -380,5 +380,13 @@
   "ai_offline_notice": {
     "en": "Can't reach Sarah's AI right now: simple replies for a little while.",
     "fr": "L'IA de Sarah est injoignable pour le moment : réponses simples pour un petit moment."
+  },
+  "message_cut": {
+    "en": "That's a long one! I sent Sarah the first {chars} characters.",
+    "fr": "C'est long! J'ai envoyé à Sarah les {chars} premiers caractères."
+  },
+  "wait_for_sarah": {
+    "en": "Sarah is still answering: your reply is in the box, send it in a moment.",
+    "fr": "Sarah répond encore : votre réponse est dans la boîte, envoyez-la dans un instant."
   }
 }

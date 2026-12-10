@@ -57,7 +57,9 @@ def build(record, plan, ai_result, flag_decision=None, ask_specifics=False):
         statements.append({"issue": issue["issue"], "reason": issue["reason"], "statement": statement})
         if not (side_effect_said and "side effect" in issue["issue"]):  # already said above; still saved
             parts.append(statement)
-    if (ai_result or {}).get("medication_question"):
+    if (ai_result or {}).get("medication_question") and not _mentions_pharmacist(parts):
+        # BUG FIX (audit S7): "I've let your pharmacist know" AND a tacked-on "That's a great
+        # question for your pharmacist, I've sent it to them." Said once.
         parts.append(advice("medication_question", lang))
     if flag_decision and flag_decision.get("final_tier") == 2 and not side_effect_said:
         parts.append(advice("tier2_suffix", lang))
@@ -101,6 +103,11 @@ def build_tier1(record, flag_decision, possible_issues=(), care=None):
             parts.append(ask)
     parts.append(advice("tier1_suffix", lang))
     return _join(parts), statements
+
+
+def _mentions_pharmacist(parts):
+    text = " ".join(str(p) for p in parts).lower()
+    return "pharmacist" in text or "pharmacien" in text
 
 
 def _join(parts):

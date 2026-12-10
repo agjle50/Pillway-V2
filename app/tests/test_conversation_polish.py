@@ -98,5 +98,19 @@ class RepeatedQuestionTests(unittest.TestCase):
         self.assertEqual(texts[1], "Nice. How about walks after dinner?")
 
 
+class PharmacistOnceTests(unittest.TestCase):
+    """S7: the pharmacist line was said twice in one reply."""
+
+    def test_the_pharmacist_line_is_said_once(self):
+        from tests.helpers import use_temp_settings
+        from pillway.core import reply_builder
+        use_temp_settings()
+        record = {"language": "en", "profile": {"first_name": "Maria"}}
+        plan = {"stage_before": "questions", "updates": [], "next_question": None,
+                "side_effects": [{"symptom": "nausea", "medication": "Metformin"}]}
+        reply, _, _ = reply_builder.build(record, plan, {"advice": "", "medication_question": True})
+        self.assertEqual(reply.lower().count("pharmacist"), 1, reply)
+
+
 if __name__ == "__main__":
     unittest.main()
