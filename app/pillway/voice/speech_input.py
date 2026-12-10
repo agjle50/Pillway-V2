@@ -214,7 +214,7 @@ class LocalSpeechInput:
     def _use_windows_backup(self, reason):
         """Vosk couldn't start: on Windows, switch to Windows' own recognizer instead."""
         from . import windows_speech
-        if self._engine() in ("auto", "windows") and windows_speech.available():
+        if self._engine() in ("auto", "windows", "cloudflare") and windows_speech.available():
             debug_log.log("speech", "offline model unavailable; using Windows speech recognition",
                           reason=debug_log.snippet(reason))
             self.active_engine = "windows"
@@ -222,8 +222,35 @@ class LocalSpeechInput:
             return True
         return False
 
+    def _run_cloudflare(self):
+        """[call] speech_to_text_engine = "cloudflare": the app's normal listener, with Cloudflare
+        writing down the words. False = not set up (or failed to start): use this PC's engines."""
+        from config import get_settings
+        from . import cloudflare_speech, whisper_input
+        settings = get_settings()
+        why = cloudflare_speech.missing(settings)
+        if why:
+            debug_log.log("speech", "Cloudflare speech not set up: using this computer's", reason=why)
+            self.events.put(("status", "Cloudflare speech isn't set up yet: using this computer's speech recognition."))
+            return False
+        try:
+            model = cloudflare_speech.make_model(settings)
+            self.active_engine = "cloudflare"
+            debug_log.log("speech", "engine: Cloudflare Whisper", model=settings.call.cloudflare_model)
+            whisper_input.run(self, model=model, quick_model=model, live=settings.call.cloudflare_live_preview)
+            return True
+        except Exception as error:
+            print(f"[speech] Cloudflare speech unavailable ({type(error).__name__}: {error})")
+            debug_log.log("speech", "Cloudflare speech unavailable", error=f"{type(error).__name__}: {error}")
+            self.events.put(("status", "Cloudflare speech isn't working: using this computer's speech recognition."))
+            return False
+
     def _run(self):
         engine = self._engine()
+        if self.transcribe and engine == "cloudflare":
+            if self._run_cloudflare():
+                return
+            engine = "auto"          # not set up, or failed to start: this computer's best engine
         if self.transcribe and engine in ("auto", "whisper"):
             from . import whisper_input
             if not whisper_input.available():

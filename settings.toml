@@ -281,8 +281,24 @@ call_enabled = true
 # "whisper" = only Whisper (needs: pip install faster-whisper; downloads its model once).
 # "vosk"    = only the offline Vosk model (small and fast, but makes more mistakes).
 # "windows" = only Windows' built-in speech recognition (no download needed).
+# "cloudflare" = Whisper on Cloudflare's computers (Workers AI), not this one: frees a slow PC's CPU.
+#             Free up to 10,000 "neurons" a day (about 3.5 hours of speech), then paid. Needs two
+#             lines in API_KEY.txt (never here):  CLOUDFLARE_API_TOKEN=...  and  CLOUDFLARE_ACCOUNT_ID=...
+#             Privacy: the patient's voice is sent to Cloudflare (like their words are sent to the AI).
+#             Not set up, or no internet: this computer's own speech recognition is used instead.
 # "none"    = no microphone; the call uses the scripted demo lines.
 speech_to_text_engine = "auto"
+# ---- Cloudflare speech (only used when speech_to_text_engine = "cloudflare") ----
+# Which Cloudflare Whisper model writes down the patient's words.
+cloudflare_model = "@cf/openai/whisper-large-v3-turbo"
+# Seconds to wait for Cloudflare before using this computer's Whisper for that sentence instead.
+cloudflare_timeout_seconds = 15.0
+# Live words on screen while the patient talks. Each update is sent to Cloudflare too, so it uses up
+# the free daily allowance several times faster. false = the words appear when they finish a sentence.
+cloudflare_live_preview = false
+# No internet or Cloudflare down: write that sentence down with this computer's Whisper instead
+# (loads it the first time, which takes a few seconds on a slow PC). false = report the problem.
+cloudflare_fallback_to_local = true
 
 # ---- Understanding the patient (speech-to-text, Whisper engine) ----
 # Whisper model that writes down your FINAL words (downloads once):

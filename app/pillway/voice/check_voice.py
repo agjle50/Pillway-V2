@@ -125,4 +125,26 @@ def check_voice():
         _ok("available as a backup if the offline model can't be used")
     else:
         print("  ...   not on Windows, skipped")
+    print("\n7. Cloudflare speech to text (speech_to_text_engine = \"cloudflare\")")
+    check_cloudflare(_gs())
     print("\nDone. Send a screenshot of this to your developer if anything says PROBLEM.\n")
+
+
+def check_cloudflare(settings, post=None):
+    """Sends 1 second of silence to Cloudflare to prove the token and account work. Never prints them."""
+    from . import cloudflare_speech
+    if settings.call.speech_to_text_engine != "cloudflare":
+        print("  ...   not chosen, skipped")
+        return False
+    why = cloudflare_speech.missing(settings)
+    if why:
+        _bad(f"not set up: {why}", "add CLOUDFLARE_API_TOKEN=... and CLOUDFLARE_ACCOUNT_ID=... lines to API_KEY.txt")
+        return False
+    import numpy as np
+    try:
+        cloudflare_speech.CloudflareModel(settings, post=post).transcribe(np.zeros(16000, dtype=np.float32))
+    except Exception as error:
+        _bad(str(error), "check the token has the 'Workers AI' permission, and the account ID is right")
+        return False
+    _ok(f"Cloudflare answered: Sarah will hear you with '{settings.call.cloudflare_model}'")
+    return True

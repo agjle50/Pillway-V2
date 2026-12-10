@@ -438,7 +438,9 @@
   "Permanently delete all saved profiles and chat logs from this PC? This removes the local profiles.json and chat_history.json files. Built-in demo accounts will be restored afterward.": "Supprimer définitivement tous les profils et historiques de clavardage de cet ordinateur? Les fichiers locaux profiles.json et chat_history.json seront effacés. Les comptes de démonstration intégrés seront ensuite rétablis.",
   "Natural conversation: on.": "Conversation naturelle : activée.",
   "Natural conversation: off.": "Conversation naturelle : désactivée.",
-  "Review flags, chats, calls and care plans for all patients.": "Consultez les signalements, les conversations, les appels et les plans de soins de tous les patients."
+  "Review flags, chats, calls and care plans for all patients.": "Consultez les signalements, les conversations, les appels et les plans de soins de tous les patients.",
+  "Cloudflare speech isn't set up yet: using this computer's speech recognition.": "La reconnaissance vocale Cloudflare n'est pas encore configurée : celle de cet ordinateur est utilisée.",
+  "Cloudflare speech isn't working: using this computer's speech recognition.": "La reconnaissance vocale Cloudflare ne fonctionne pas : celle de cet ordinateur est utilisée."
  },
  "suffixes": {
   " added as a local demo patient.": " ajouté(e) comme patient(e) de démonstration local(e).",

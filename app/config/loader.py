@@ -5,7 +5,8 @@ This is the ONLY code that opens the settings files (rule of the codebase).
 
 Two files, both in the project folder:
   settings.toml  every setting (shared with the team on GitHub)
-  API_KEY.txt    just the AI key, on one line (stays on this computer, never uploaded)
+  API_KEY.txt    the AI key, on one line (stays on this computer, never uploaded); it can also hold
+                 named lines for other services: CLOUDFLARE_API_TOKEN=... and CLOUDFLARE_ACCOUNT_ID=...
 Older setups keep working: pillway_config.toml is read if settings.toml is missing, and a key in
 pillway_config.local.toml, .env or an environment variable is still found (API_KEY.txt wins).
 """
@@ -33,24 +34,45 @@ KEY_FILE_TEMPLATE = """# Paste your AI key on the line below (DeepSeek keys star
 """
 
 
-def read_key_file(root):
-    """The key in API_KEY.txt: the first line that isn't empty or a # note."""
+# a named line in API_KEY.txt, e.g. CLOUDFLARE_API_TOKEN=... (never taken for the AI key)
+NAMED_LINE = re.compile(r"^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*)$")
+NAMED_KEYS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
+
+
+def _key_file_lines(root):
     path = Path(root) / KEY_FILE
     if not path.exists():
-        return ""
+        return []
     raw = path.read_bytes()
     # Windows editors may save with a BOM, or as UTF-16 (PowerShell's `echo key > API_KEY.txt`)
     encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
-    for line in raw.decode(encoding, errors="ignore").splitlines():
-        line = line.replace("\ufeff", "").replace("\x00", "")
-        if line.strip() and not line.strip().startswith("#"):
+    return [line.replace("\ufeff", "").replace("\x00", "")
+            for line in raw.decode(encoding, errors="ignore").splitlines()]
+
+
+def read_key_file(root):
+    """The AI key in API_KEY.txt: the first line that isn't empty, a # note or a NAME=value line."""
+    for line in _key_file_lines(root):
+        if line.strip() and not line.strip().startswith("#") and not NAMED_LINE.match(line):
             return clean_key(line)
     return ""
 
 
+def read_named_keys(root):
+    """The NAME=value lines of API_KEY.txt, e.g. {"CLOUDFLARE_API_TOKEN": "..."}."""
+    found = {}
+    for line in _key_file_lines(root):
+        match = NAMED_LINE.match(line)
+        if match:
+            found[match.group(1)] = clean_key(match.group(2))
+    return found
+
+
 def write_key_file(root, key):
+    """Save the AI key. Named lines already in the file (Cloudflare speech...) are kept."""
     path = Path(root) / KEY_FILE
-    path.write_text(KEY_FILE_TEMPLATE + key + "\n", encoding="utf-8")
+    named = "".join(f"{name}={value}\n" for name, value in read_named_keys(root).items())
+    path.write_text(KEY_FILE_TEMPLATE + key + "\n" + named, encoding="utf-8")
     return path
 
 
@@ -238,8 +260,14 @@ def load_settings(root=None, env=None):
                                 f"the app uses the one from {key_source}.")
     sections = {name: SimpleNamespace(**section) for name, section in values.items()}
     sections["ai"].api_key = ""  # the key lives only on settings.api_key
+    # Cloudflare speech to text ([call] speech_to_text_engine = "cloudflare"): from API_KEY.txt, else
+    # the computer's environment, else .env. Never printed.
+    named, dotenv = read_named_keys(root), _read_dotenv(root / ".env")
+    cloud = {name: named.get(name) or clean_key(env.get(name, "")) or clean_key(dotenv.get(name, ""))
+             for name in NAMED_KEYS}
     return Settings(root=root, api_key=api_key, api_key_source=key_source, api_keys_found=found,
-                    warnings=all_warnings, **sections)
+                    warnings=all_warnings, cloudflare_api_token=cloud["CLOUDFLARE_API_TOKEN"],
+                    cloudflare_account_id=cloud["CLOUDFLARE_ACCOUNT_ID"], **sections)
 
 
 def _kind(key):

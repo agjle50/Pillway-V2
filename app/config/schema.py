@@ -120,7 +120,11 @@ SCHEMA = {
     },
     "call": {
         "call_enabled": (True, bool, None),
-        "speech_to_text_engine": ("auto", str, ["auto", "whisper", "vosk", "windows", "none"]),
+        "speech_to_text_engine": ("auto", str, ["auto", "whisper", "vosk", "windows", "cloudflare", "none"]),
+        "cloudflare_model": ("@cf/openai/whisper-large-v3-turbo", str, None),
+        "cloudflare_timeout_seconds": (15.0, float, (2.0, 60.0)),
+        "cloudflare_live_preview": (False, bool, None),
+        "cloudflare_fallback_to_local": (True, bool, None),
         "whisper_model": ("small", str, ["tiny", "base", "small", "medium", "large-v3-turbo"]),
         "whisper_preview_model": ("base", str, ["", "tiny", "base", "small"]),
         "whisper_no_speech_threshold": (0.6, float, (0.1, 1.0)),
