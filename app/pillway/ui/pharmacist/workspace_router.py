@@ -34,8 +34,7 @@ class WorkspaceRouterMixin:
             "Take home summary": "Review a patient-facing summary",
             "Final review & billing": "Confirm completion and billing details",
         }
-        self.text(content_x, heading_y + self.S(27), subtitles.get(self.doctor_section, "") +
-                  "   (Phase 2: these pages are a static mock-up of Pillway's form)", 12, TEXT_MUTED)
+        self.text(content_x, heading_y + self.S(27), subtitles.get(self.doctor_section, ""), 12, TEXT_MUTED)
         page_y = heading_y + self.S(54)
         page_bottom = y2 - self.S(18)
         section = self.doctor_section
@@ -44,7 +43,7 @@ class WorkspaceRouterMixin:
         elif section == "Patient information":
             self._draw_doctor_patient_page(content_x, page_y, content_w, patient)
         elif section == "Checklist for completeness":
-            self._draw_doctor_checklist_page(content_x, page_y, content_w)
+            self._draw_doctor_checklist_page(content_x, page_y, content_w, record)
         elif section == "Diabetes assessment":
             self._draw_doctor_diabetes_page(content_x, page_y, content_w, patient)
         elif section == "Resources provided":
@@ -52,7 +51,7 @@ class WorkspaceRouterMixin:
         elif section == "Summary for today's discussion":
             self._draw_doctor_summary_page(content_x, page_y, content_w, patient)
         elif section == "Take home summary":
-            self._draw_doctor_take_home_page(content_x, page_y, content_w)
+            self._draw_doctor_take_home_page(content_x, page_y, content_w, record)
         else:
             empty = {"Pharmacist follow-up plan": "No follow-up calls are saved.",
                      "Referrals": "No referrals are saved."}.get(section, "No billing details are saved.")

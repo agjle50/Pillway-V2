@@ -4,7 +4,8 @@ Called by: ui/pharmacist/workspace_router.py.
 """
 
 
-from ..theme import (RED_TEXT, 
+from ...core import consult_summary
+from ..theme import (RED_TEXT, RED,
     BORDER,
     TEXT_DARK,
     TEXT_MUTED,
@@ -31,7 +32,8 @@ class ConsultPagesMixin:
             ("Phone", self._patient_value(profile.get("phone"))),
             ("Email", self._patient_value(profile.get("email"))),
             ("Address", self._patient_value(profile.get("address"))),
-            ("Preferred language", self._patient_value(profile.get("language"))),
+            ("Preferred language", self._patient_value(consult_summary.language_name(
+                profile.get("language") or patient.get("record", {}).get("language")))),
             ("Pharmacy / prescriber", self._patient_value(
                 " / ".join(value for value in (profile.get("pharmacy"), profile.get("prescriber")) if value)
             )),
@@ -60,15 +62,19 @@ class ConsultPagesMixin:
         start = x + self.S(42)
         span = width - self.S(84)
         line_y = journey_y + self.S(70)
+        steps = consult_summary.journey(patient.get("record") or {})
         self.c.create_line(start, line_y, start + span, line_y, fill=BORDER, width=self.S(3))
+        reached = max([index for index, done in enumerate(steps) if done] or [-1])
+        if reached > 0:
+            self.c.create_line(start, line_y, start + span * reached / (len(labels) - 1), line_y,
+                               fill=RED, width=self.S(3))
         for index, label in enumerate(labels):
             cx = start + span * index / (len(labels) - 1)
+            done = index < len(steps) and steps[index]
             self.c.create_oval(cx - self.S(7), line_y - self.S(7), cx + self.S(7), line_y + self.S(7),
-                               fill=WHITE, outline="#aeb8c2", width=self.S(2))
-            self.c.create_text(cx, line_y + self.S(25), text=label, fill=TEXT_MUTED,
-                               font=self.font(9), anchor="n")
-        self.text(x + self.S(18), journey_y + journey_h - self.S(16),
-                  "Status not recorded in this local demo.", 9, TEXT_MUTED)
+                               fill=RED if done else WHITE, outline=RED if done else "#aeb8c2", width=self.S(2))
+            self.c.create_text(cx, line_y + self.S(25), text=label, fill=TEXT_DARK if done else TEXT_MUTED,
+                               font=self.font(9, "bold" if done else "normal"), anchor="n")
 
     def _draw_doctor_patient_page(self, x, y, width, patient):
         profile = patient["profile"]
@@ -113,31 +119,35 @@ class ConsultPagesMixin:
             fill=TEXT_DARK, anchor="nw", width=width - self.S(36), font=self.font(12),
         )
 
-    def _draw_doctor_checklist_page(self, x, y, width):
-        items = (
-            "Patient information reviewed", "Medication review completed",
-            "Diabetes assessment completed", "Goals discussed", "Care plan published",
-            "Follow-up booked", "Resources shared", "Referrals documented",
-        )
+    def _draw_doctor_checklist_page(self, x, y, width, record):
+        items = consult_summary.checklist(record)
+        finished = sum(1 for _label, done in items if done)
         self._doctor_card(x, y, width, self.S(92), "Consultation progress")
-        self.text(x + width - self.S(22), y + self.S(25), "Status not recorded",
+        self.text(x + width - self.S(22), y + self.S(25), f"{finished} of {len(items)} done",
                   10, TEXT_MUTED, anchor="e")
-        self.rrect(x + self.S(20), y + self.S(52), x + width - self.S(20), y + self.S(62),
-                   self.S(5), fill="#e1e6e9", outline="")
+        bar_x1, bar_x2 = x + self.S(20), x + width - self.S(20)
+        self.rrect(bar_x1, y + self.S(52), bar_x2, y + self.S(62), self.S(5), fill="#e1e6e9", outline="")
+        if finished:
+            self.rrect(bar_x1, y + self.S(52), bar_x1 + (bar_x2 - bar_x1) * finished / len(items), y + self.S(62),
+                       self.S(5), fill=RED, outline="")
         card_gap = self.S(14)
         card_w = (width - card_gap) / 2
         row_h = self.S(58)
         start_y = y + self.S(110)
-        for index, label in enumerate(items):
+        for index, (label, done) in enumerate(items):
             row, col = divmod(index, 2)
             bx = x + col * (card_w + card_gap)
             by = start_y + row * (row_h + self.S(10))
             self._doctor_card(bx, by, card_w, row_h, "")
-            self.c.create_oval(bx + self.S(14), by + self.S(20), bx + self.S(32), by + self.S(38),
-                               fill=WHITE, outline=BORDER, width=self.S(1))
+            ox, oy = bx + self.S(23), by + row_h / 2
+            self.c.create_oval(ox - self.S(9), oy - self.S(9), ox + self.S(9), oy + self.S(9),
+                               fill=RED if done else WHITE, outline=RED if done else BORDER, width=self.S(1))
+            if done:
+                self.c.create_line(ox - self.S(4), oy, ox - self.S(1), oy + self.S(3), ox + self.S(5), oy - self.S(4),
+                                   fill=WHITE, width=self.S(2), capstyle="round", joinstyle="round")
             self.text(bx + self.S(44), by + row_h / 2, label, 10, TEXT_DARK)
-            self.text(bx + card_w - self.S(12), by + row_h / 2, "Not recorded",
-                      9, TEXT_MUTED, anchor="e")
+            self.text(bx + card_w - self.S(12), by + row_h / 2, "Done" if done else "Not yet",
+                      9, RED_TEXT if done else TEXT_MUTED, "bold" if done else "normal", anchor="e")
 
     def _draw_doctor_diabetes_page(self, x, y, width, patient):
         profile = patient["profile"]
