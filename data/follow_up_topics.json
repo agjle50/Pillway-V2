@@ -1,5 +1,10 @@
 {
   "_about": "Monthly follow-up calls (about 10 to 15 minutes each, one topic per call, for about 6 months), the way Pillway's pharmacists run them. Sarah covers ONE topic per follow-up, in this order, skipping topics marked skip_if. Facts come from Diabetes Canada (see each source). Edit freely: questions are guides, not a script.",
+  "not_now_words": {
+    "_about": "If the patient's own message has one of these before Sarah offers this month's topic, it's not the moment: she doesn't ask in this stretch of the conversation (it counts as a 'not now').",
+    "en": ["not today", "not now", "tired", "exhausted", "worn out", "wiped", "busy", "in a hurry", "no time", "rushed", "stressed", "not feeling", "feel awful", "feel terrible", "bad day", "rough day", "later", "another time", "can't talk"],
+    "fr": ["pas aujourd'hui", "pas maintenant", "fatigué", "fatiguée", "épuisé", "épuisée", "occupé", "occupée", "pressé", "pressée", "pas le temps", "stressé", "stressée", "mauvaise journée", "plus tard", "une autre fois"]
+  },
   "topics": [
     {
       "id": "fibre",

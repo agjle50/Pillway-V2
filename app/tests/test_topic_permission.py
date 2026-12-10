@@ -154,5 +154,39 @@ class CarePlanMentionTests(unittest.TestCase):
         self.assertEqual(sarah_said(record).count("Care plan"), 1)
 
 
+class RightMomentTests(unittest.TestCase):
+    """From a robot call (Dec 10): Maria said "not today, I'm a bit tired" and Sarah asked "mind if I
+    ask a couple of quick things about fibre?" right then. After Maria's no she said "Before we get into
+    fibre, how's that tiredness?": the AI still had the whole topic in front of it."""
+    def setUp(self):
+        self.sdk = FakeSDK([])
+        self.service = natural_service(self.sdk)
+        finished_check_in(self.service, same_conversation=False)
+
+    def say(self, patient, reply, **extra):
+        self.sdk.conversation.append(talk(reply, **extra))
+        return self.service.handle_message("maria", patient)
+
+    def test_tired_or_not_today_is_not_the_moment(self):
+        record = self.say("not today, I'm a bit tired", "Aw, rest up.")
+        sent = last_sent(self.sdk)
+        self.assertNotIn('"id": "topic_permission"', sent)
+        self.assertEqual(record["follow_up"]["permission"]["status"], "no")
+        self.assertEqual(record["follow_up"]["permission"]["offers"], 0)
+
+    def test_after_a_no_the_topic_is_out_of_sight(self):
+        self.say("hi sarah", "Mind if I ask a couple of quick things about fibre?", asking="topic_permission")
+        self.say("not now", "No problem.")
+        self.say("work has been busy", "Sounds like a lot.")
+        sent = last_sent(self.sdk)
+        self.assertNotIn("monthly follow-up", sent)
+        self.assertNotIn('"topic": {', sent)
+        self.assertIn("said not now", sent)
+
+    def test_a_cheerful_hello_is_a_fine_moment(self):
+        self.say("hi sarah, I'm doing great", "Hey Maria!")
+        self.assertIn('"id": "topic_permission"', last_sent(self.sdk))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -843,7 +843,17 @@ class ConversationService:
                     ask = {"id": "topic_permission", "about": f"whether they're up for a few quick questions "
                            f"about {topic['title_en']} now", "example_question": f"Mind if I ask you a couple "
                            f"of quick things about {topic['title_en'].lower()}?"}
-                    remaining = [ask] if self._may_offer_topic(record, permission) else []
+                    may_offer = self._may_offer_topic(record, permission)
+                    if permission["status"] == "no" and not may_offer:
+                        # BUG FIX: after "not now" she said "Before we get into fibre, how's ...": the
+                        # whole topic was still in front of the AI. Now only its name, and to leave it.
+                        return {**base, "session_type": "check-in (just talking: they said not now to this "
+                                f"month's topic, {topic['title_en'].lower()}; don't bring it up or hint at it)",
+                                "remaining": [], "suggested_next": "anything_else", "already_answered": {},
+                                "topic_status": "they said not now (or moved on): let the topic go"}
+                    ask["about"] += (": only when the moment fits (they seem up for it); if they sound tired, "
+                                     "busy, upset or are on another subject, don't ask now")
+                    remaining = [ask] if may_offer else []
                     extra["topic_status"] = {
                         None: "not asked yet: ask first, then wait for their answer",
                         "asked": "you asked if they're up for it; their message is the answer",
@@ -943,6 +953,22 @@ class ConversationService:
             return waited >= int(getattr(settings, "topic_reoffer_after_messages", 8))
         return True
 
+    def _note_bad_moment(self, record, heard):
+        """BUG FIX: "not today, I'm a bit tired" and Sarah asked "mind if I ask about fibre?" right then.
+        Words like that, before she offers the topic, count as a not now (no offer used up)."""
+        convo = record["conversation"]
+        if convo.get("stage") != "done" or self._after_goodbye(record) or not self._follow_up_topic(record):
+            return
+        permission = self._topic_permission(record)
+        if permission["status"] not in (None, "no") or not self._may_offer_topic(record, permission):
+            return
+        from .content import load
+        words = load("follow_up_topics").get("not_now_words", {})
+        said = (heard or "").lower()
+        if any(word.lower() in said for word in words.get("en", []) + words.get("fr", [])):
+            permission["status"], permission["declined_at"] = "no", len(record["messages"])
+            debug_log.log("conversation", "not the moment for the monthly topic", heard=debug_log.snippet(heard))
+
     def _note_topic_answer(self, record, talk, heard):
         """Their answer to "mind if I ask about fibre?", and whether she has just asked it."""
         permission = self._topic_permission(record)
@@ -1000,6 +1026,7 @@ class ConversationService:
         """followup_flag_id: this message adds details to an urgent problem already sent to the
         pharmacist, so it gets no second alert and no second urgent speech: Sarah replies herself."""
         record = self.store.load(patient_id)
+        self._note_bad_moment(record, text)
         with ThreadPoolExecutor(max_workers=2) as pool:
             flag_job = pool.submit(self.brain.flag_check, record, text, layer1)
             talk_job = pool.submit(self.brain.converse, record, text, channel, self._checklist(record),
@@ -1111,6 +1138,7 @@ class ConversationService:
 
             convo["off_topic_turns"] = convo.get("off_topic_turns", 0) + 1 if talk.get("small_talk") else 0
             if convo["stage"] == "done" and not self._after_goodbye(record):
+                self._note_bad_moment(record, text)          # saved here; the copy above only shaped the ask
                 if self._note_topic_answer(record, talk, heard)["status"] == "yes":
                     self._record_follow_up(record, talk, heard)
             from .content import load as load_content
