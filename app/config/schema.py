@@ -232,6 +232,7 @@ SCHEMA = {
         "reminders_opt_in_default": (False, bool, None),
         "check_in_messages_file": ("data/check_in_messages.json", str, None),
         "resume_unfinished_check_in": (True, bool, None),
+        "check_in_ask_again_hours": (12, int, (0, 720)),
         "welcome_back_message": (True, bool, None),
         "switch_continuity_minutes": (15, int, (0, 1440)),
         "symptom_followup_max_turns": (2, int, (0, 10)),

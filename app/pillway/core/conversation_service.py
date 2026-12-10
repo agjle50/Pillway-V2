@@ -12,7 +12,7 @@ What happens to one message:
 """
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -351,6 +351,13 @@ class ConversationService:
                     and getattr(get_settings().check_ins, "resume_unfinished_check_in", True)):
                 if not welcome:
                     return   # already welcomed: her question is still on screen, nothing new to say
+                if self._check_in_declined(record):
+                    # they said no a little while ago: just hello, the questions wait until they ask
+                    first = record.get("profile", {}).get("first_name", "")
+                    self._add_sarah(record, advice("welcome_back_after_no", record["language"], first_name=first),
+                                    source="code", channel=channel, kind="welcome_back")
+                    return
+                record["conversation"].pop("check_in_declined", None)
                 # BUG FIX: a new call (or chat) in the middle of the check-in used to mark it "done",
                 # so the 12 questions and the care plan were dropped and Sarah jumped to a monthly
                 # follow-up topic out of nowhere. Now she picks up at the next unanswered question.
@@ -408,6 +415,46 @@ class ConversationService:
             ask, quick = intro[f"resume_{lang}"].format(left=max(1, left)), intro[f"resume_quick_{lang}"]
         convo["stage"] = "ready"
         self._add_sarah(record, hello + "\n\n" + ask, quick=quick, source="code", channel=channel, kind="welcome_back")
+
+    def _check_in_declined(self, record):
+        """The patient said no to the check-in questions and that still holds: in the same
+        conversation, or in a later one less than [check_ins] check_in_ask_again_hours after the no."""
+        declined = record["conversation"].get("check_in_declined")
+        if not declined:
+            return False
+        if declined.get("conversation") in self._conversation_ids(record):
+            return True
+        hours = float(getattr(get_settings().check_ins, "check_in_ask_again_hours", 12))
+        try:
+            since = datetime.now().astimezone() - datetime.fromisoformat(declined["time"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        return since < timedelta(hours=hours)
+
+    def _says_no_to_check_in(self, record, talk, heard):
+        """Their message says no to the check-in: the AI reported {"id": "ready", "value": "no"} (any
+        time during the check-in), or, when Sarah just asked if now is a good time, their own words
+        say no or not now (and the AI didn't report a yes or move on to the first question)."""
+        stage = record["conversation"]["stage"]
+        if stage not in ("ready", "changes", "changes_detail", "questions", "wrap_up"):
+            return False
+        ready = [str(item.get("value") or "").strip().lower() for item in talk.get("answered", [])
+                 if str(item.get("id", "")).strip() == "ready"]
+        if ready:
+            return ready[0].startswith(("no", "non", "not"))
+        if stage != "ready" or talk.get("asking") or self._check_in_declined(record):
+            return False
+        return parse.not_now(heard) or parse.yes_no_unsure(heard) == "no"
+
+    def _note_check_in_no(self, record):
+        """Remember the no. A later yes picks up where they stopped (see _resume_check_in)."""
+        convo = record["conversation"]
+        if convo["stage"] != "ready":
+            convo["ready_resume"] = "changes" if convo["stage"] in ("changes", "changes_detail") else convo["stage"]
+            convo["stage"] = "ready"
+        ids = self._conversation_ids(record)
+        convo["check_in_declined"] = {"conversation": ids[-1] if ids else None, "time": now_iso()}
+        debug_log.log("checkin", "they said no to the check-in: Sarah leaves it alone until they ask")
 
     @staticmethod
     def check_in_ready_for_plan(record):
@@ -894,11 +941,14 @@ class ConversationService:
                     "suggested_next": "anything_else", "already_answered": {}}
         intro = load_questions_intro()
         remaining = []
+        after_no = {"what_to_do": "say it's no problem and that they can just tell you whenever they want to do "
+                    "the questions, then ask if there's anything else on their mind. No goodbye because of the no",
+                    "example": advice("after_check_in_no", lang)}
         if convo["stage"] == "ready":
             remaining.append({"id": "ready", "about": "you just asked how they are and whether now is a good time for "
                               "the check-in. React warmly to how they are first. If they're up for it, ease in "
-                              "gently (no question fired cold); if not, no pressure at all: say you'll do it "
-                              "another time",
+                              "gently (no question fired cold); if not, no pressure at all: report ready with "
+                              "the value no, and see if_they_say_no",
                               "example_question": intro[f"ready_{lang}"].format(total=len(question_list(record)))})
         if convo["stage"] in ("ready", "changes", "changes_detail") and not convo.get("ready_resume"):
             remaining.append({"id": "changes", "about": "anything new since their questionnaire",
@@ -913,7 +963,16 @@ class ConversationService:
                   and question_fits(record, q)]
         all_questions = question_list(record)
         answered = sum(1 for q in all_questions if q["id"] in convo["answers"])
+        if self._check_in_declined(record):
+            first = [item for item in remaining if item["id"] != "ready"][:1]
+            return {**base, "session_type": "just talking (they said no to the check-in questions for now: "
+                    "don't bring them up, hint at them or ask any of them)",
+                    "remaining": [], "suggested_next": "anything_else", "already_answered": {},
+                    "check_in_status": "they said no to the check-in: let it go. Only if THEY ask to do it, "
+                    "report {\"id\": \"ready\", \"value\": \"yes\"} in answered and ease into it",
+                    "if_they_ask_for_it": first, "after_their_no": after_no}
         return {**base, "session_type": "first consultation (in place of the pharmacist's 30-minute call)",
+                "if_they_say_no": after_no,
                 "stage": convo["stage"], "remaining": remaining,
                 "progress": {"answered": answered, "total": len(all_questions)},
                 "optional_if_time_allows": extras,
@@ -1170,6 +1229,13 @@ class ConversationService:
             from .content import load as load_content
             optional = {q["id"] for q in load_content("questions")["questions"] if q.get("optional")}
             known = ({q["id"] for q in question_list(record)} | optional) if convo["stage"] != "done" else set()
+            # BUG FIX (owner, Dec 10): "No, I don't want to." wasn't heard as a no, so the check-in
+            # stayed on offer: "hey" got "whenever you're ready for that check-in", "okayokay" became a
+            # yes and "nono, do u guys serve pills" was saved as "no changes". A no is now remembered.
+            said_no = self._says_no_to_check_in(record, talk, heard)
+            if said_no:
+                self._note_check_in_no(record)
+                talk["answered"] = []
             # Safety net: the patient's message answers the question Sarah just asked. If the AI forgot
             # to report it, record their words, so the same question is never asked twice in a row.
             # BUG FIX (answers one question off): the AI reported "barriers" as answered with the value
@@ -1196,12 +1262,12 @@ class ConversationService:
                     and talk.get("asking") != last and not parse.is_non_answer(heard)):
                 talk.setdefault("answered", []).append({"id": last, "value": heard.strip()})
                 debug_log.log("checkin", "answer recorded by the safety net (AI didn't report it)", question=last)
-            if convo["stage"] == "ready":
+            if convo["stage"] == "ready" and not said_no:
                 said_yes = any(item["id"].strip() == "ready" for item in talk.get("answered", []))
-                moved_on = talk.get("asking") in known or talk.get("asking") == "changes"
-                if parse.not_now(heard) and not moved_on:
-                    pass                                # not a good time: no pressure, ask again next time
-                elif said_yes or moved_on:
+                moved_on = ((talk.get("asking") in known or talk.get("asking") == "changes")
+                            and not self._check_in_declined(record))   # after a no, only THEIR yes reopens it
+                if said_yes or moved_on:
+                    convo.pop("check_in_declined", None)
                     resume = convo.pop("ready_resume", None)
                     convo["stage"] = resume if resume in ("questions", "wrap_up") else "changes"
             for item in talk.get("answered", []):
@@ -1430,6 +1496,8 @@ class ConversationService:
             self._apply_summary_updates(record, plan)
             self._save_issues(record, statements, message_id)
             record["conversation"]["stage"] = plan["stage_after"]
+            if plan.get("check_in_no"):
+                self._note_check_in_no(record)
             question = None if ask_specifics else plan.get("next_question")
             if hold:
                 reply += "\n\n" + advice("symptom_followup_ask", record["language"])
