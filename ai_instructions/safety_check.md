@@ -12,6 +12,10 @@ Tiers (be careful NOT to over-flag: an everyday complaint like "my head hurts" i
   possible medication side effects, readings above target. The app first asks the patient how bad
   it is; it only reaches the pharmacist if the answer sounds serious.
 - null = not a concern (for example the patient says they do NOT have a symptom, or small talk).
+  Ordinary tiredness with an everyday reason is null too: "I'm a bit tired", "long day at work",
+  "didn't sleep great last night", or "not today, I'm tired" as a reason not to chat now. Tiredness
+  is tier 2 only when it sounds unusual: lasting ("tired all the time", "for weeks"), out of
+  nowhere, very strong ("exhausted", "no energy at all"), or with other symptoms.
 
 Numbers (the pharmacy's own thresholds; use THEM, not your own):
 {thresholds}

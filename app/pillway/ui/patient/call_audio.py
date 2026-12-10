@@ -66,6 +66,20 @@ def voice_works(name, lang):
         return False
 
 
+def _warm_ai_connections():
+    """A call is starting: open the connections Sarah's first reply will use (her reply and the safety
+    check run side by side), so that reply doesn't wait for them. [ai] keep_connections_open."""
+    from ... import net
+    try:
+        ai = get_settings().ai
+        if getattr(ai, "provider", "") not in ("deepseek", "openai_compatible") or getattr(ai, "demo_mode", False):
+            return
+        from ...ai.deepseek import BASE_URL, clean_base_url
+        net.warm(clean_base_url(getattr(ai, "base_url", "") or BASE_URL), count=2)
+    except Exception as error:      # never let a warm-up stop the call
+        debug_log.log("call", "couldn't open the AI connections early", error=f"{type(error).__name__}: {error}")
+
+
 def lock_voice(state, lang):
     """Choose Sarah's ONE voice for this call in the background (BUG FIX: the voice changed mid-call).
 
@@ -76,6 +90,7 @@ def lock_voice(state, lang):
     from ...voice import deepseek_voice, natural_voice, tts
 
     def work():
+        _warm_ai_connections()
         name = tts.choose_voice(lang, check=lambda candidate: voice_works(candidate, lang))
         if state.get("lang", lang) != lang:      # the patient switched language meanwhile: a new test runs
             return
@@ -600,8 +615,11 @@ class CallAudioMixin:
             if time.monotonic() - held < turn_max_wait():
                 return
         self.call_state.pop("reply_held_since", None)
-        # the real reply never waits behind "one moment": it simply takes over from the filler
-        if queue and (not self.call_state.get("sarah_speaking") or self.call_state.get("speaking_filler")):
+        # BUG FIX: the reply cut "One moment, let me think." to "One moment, l-" and its own voice then
+        # took seconds more (it's fetched early anyway). The short filler now finishes first;
+        # [call] filler_finishes_before_reply = false brings back the instant takeover.
+        takeover = self.call_state.get("speaking_filler") and             not getattr(get_settings().call, "filler_finishes_before_reply", True)
+        if queue and (not self.call_state.get("sarah_speaking") or takeover):
             ids = [item[0] for item in queue if isinstance(item, tuple)]
             text = "\n\n".join(item[1] if isinstance(item, tuple) else item for item in queue)
             queue.clear()

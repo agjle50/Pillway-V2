@@ -59,6 +59,14 @@ provider = "deepseek"
 base_url = ""
 # Ask the AI to answer in strict JSON. Keep true; set false only if your service rejects "response_format".
 json_mode = true
+# true = keep the connection to the AI and Sarah's voice open between replies, and open it as a
+# call starts (saves ~0.3 s for her reply and ~0.3 s before her voice, every turn). Not used
+# behind a proxy. false = a new connection for every request, like before.
+keep_connections_open = true
+# true = on calls, her voice starts being made the moment the AI has written her words, without
+# waiting for the notes it writes after them (~0.4 s sooner). It still only plays after the
+# safety checks. false = wait for the AI's whole answer, like before.
+stream_call_replies = true
 # Folder with Sarah's instructions (plain text, editable: see ai_instructions/README.md).
 instructions_folder = "ai_instructions"
 # The words the app uses to hear and understand the patient: Whisper's hint words, noise to ignore,
@@ -75,6 +83,13 @@ memory_every_n_messages = 3
 #   "deepseek-v4-pro"  stronger and slower, about 4x the price: the care plan
 #   (Gemini names, if provider = "gemini": "gemini-3.8-flash", "gemini-3.5-flash-lite")
 chat_model = "deepseek-flash"        # Sarah's replies to the patient
+# If Sarah's new reply is at least this similar to one of her last 4 (1.0 = word for word), the AI is
+# asked once more and shown what she already said. A person never repeats themselves exactly.
+# 1.0 = off.
+reply_repeat_similarity = 0.85
+# true = if a reply asks two questions in separate paragraphs, only the first is kept (the patient
+# can only answer one; the other comes next turn).
+one_question_per_reply = true
 flag_model = "deepseek-flash"        # layer 2 safety check on every patient message (must be fast)
 care_plan_model = "deepseek-v4-pro"  # writes the care plan (SMART goals, suggested values)
 summary_model = "deepseek-flash"     # recaps for the pharmacist and weekly summaries
@@ -291,8 +306,13 @@ call_enabled = true
 # "none"    = no microphone; the call uses the scripted demo lines.
 speech_to_text_engine = "auto"
 # ---- Cloudflare speech (only used when speech_to_text_engine = "auto") ----
-# Which Cloudflare Whisper model writes down the patient's words.
-cloudflare_model = "@cf/openai/whisper-large-v3-turbo"
+# Which Cloudflare model writes down the patient's words. Measured on this slow PC with patient lines
+# ("my sugar was 7.8", "138 over 88", "I take Metformin and Ramipril", "yeah"), same words from both:
+#   "@cf/deepgram/nova-3"                = 0.25-0.36 s a sentence (fast). Free allowance: about 20 minutes
+#                                          of the patient talking a day (473 neurons a minute), then
+#                                          $0.0052 a minute, or this PC's Whisper if you have no paid plan.
+#   "@cf/openai/whisper-large-v3-turbo"  = 1.4-3.7 s a sentence (slow), about 3.5 hours a day free.
+cloudflare_model = "@cf/deepgram/nova-3"
 # Seconds to wait for Cloudflare before using this computer's Whisper for that sentence instead.
 cloudflare_timeout_seconds = 15.0
 # Live words on screen while the patient talks. Each update is sent to Cloudflare too, so it uses up
@@ -301,6 +321,14 @@ cloudflare_live_preview = false
 # No internet or Cloudflare down: write that sentence down with this computer's Whisper instead
 # (loads it the first time, which takes a few seconds on a slow PC). false = report the problem.
 cloudflare_fallback_to_local = true
+# true = keep the connection to Cloudflare open between sentences (saves ~0.1 s each).
+cloudflare_keep_connection = true
+# No answer after this many seconds: the same sentence is sent again, the first answer wins.
+# (Only slow sentences cost twice the free allowance.) 0 = never.
+cloudflare_race_after_seconds = 1.2
+# How many sentences/early guesses may be on their way at once (the network waits, not the CPU),
+# so your final words never queue behind an out-of-date guess.
+cloudflare_parallel_requests = 3
 
 # ---- Understanding the patient (speech-to-text, Whisper engine) ----
 # Whisper model that writes down your FINAL words (downloads once):
@@ -461,7 +489,20 @@ live_transcript_every_seconds = 0.6
 
 # ---- Sarah's voice ----
 # A short breath (seconds) between paragraphs, e.g. before "Oh, and by the way...". 0 = no pause.
-pause_between_topics_seconds = 0.45
+# It's added on top of the breath she takes after every sentence (about 0.45 s, see below), so 0.3
+# gives roughly 0.75 s in all: a new paragraph sounds like a new thought.
+pause_between_topics_seconds = 0.3
+# true = DeepSeek's voice is sent a blank line after each sentence, which makes her take a real breath
+# (measured 0.44 to 0.47 s every time). Without it she sometimes ran sentences together (0.05 s).
+# Commas are left to her: extra blank lines there made her skip comma pauses altogether.
+voice_sentence_breaths = true
+# Her whole reply is voiced as one recording, so the app has to find the paragraph break in the
+# sound: it guesses where it is from the letters, then looks this far either side (seconds) for
+# her own quiet gap. If no gap is found, no pause is added (it never cuts into a word).
+paragraph_gap_search_seconds = 1.0
+# A quiet spot must last at least this long (seconds) to count as that gap. A comma's pause is
+# about 0.05 s and a full stop about 0.2 s, so 0.1 skips commas.
+paragraph_gap_min_seconds = 0.1
 # Sarah's voice (blank prefers an installed female voice; set a name to override) and speed (words per minute).
 sarah_voice = ""
 sarah_speech_rate = 165
@@ -475,6 +516,9 @@ voice_engine = "deepseek"
 # If Sarah's reply isn't ready after this many seconds on a call, she says "One moment, let me think."
 # (Her "one moment" lines are in data/keywords.json, "call_fillers".)
 filler_after_seconds = 4.0
+# true = Sarah finishes her short "one moment" line before the real reply starts (her reply's
+# voice is fetched meanwhile, so it costs nothing). false = the reply cuts the filler off.
+filler_finishes_before_reply = true
 # Show the small "we can't hear you" notice after this many seconds without hearing the patient.
 silence_notice_seconds = 8.0
 # Space between words in the call captions, as a share of the text size (0.3 = a normal space;
@@ -562,6 +606,20 @@ switch_continuity_minutes = 15
 # herself. If she's busy asking other things, the app lets it go instead of tacking the question on
 # later "out of nowhere" (the pharmacist still sees the symptom). 0 = only right away, or never.
 symptom_followup_max_turns = 2
+# Monthly follow-up topics (fibre, foot care...): true = Sarah first ASKS if they're up for a few
+# questions about it and waits for a yes. A no, or a change of subject, means she lets it go. The
+# topic never starts in the same conversation as the check-in's goodbye: it waits for a later one.
+topic_ask_permission = true
+# After a "not now", she may offer the topic once more only after this many messages (theirs and
+# hers together), and only if the conversation comes round to it naturally.
+topic_reoffer_after_messages = 8
+# The most times she offers a topic in one conversation (the first ask included). Then she drops it
+# until the next conversation.
+topic_max_offers = 2
+# true = if Sarah's goodbye at the end of the check-in forgets to say where the care plan and tasks
+# will show up, the app adds that line (wording in data/advice.json "care_plan_coming"). On a call
+# that's the only time they hear it: the app's "your care plan is ready" note arrives after the call.
+care_plan_mention_in_goodbye = true
 
 
 # -----------------------------------------------------------------------------

@@ -146,7 +146,10 @@ class WorkflowTests(unittest.TestCase):
 
     def test_monthly_follow_up_covers_one_topic_and_logs_it_for_the_pharmacist(self):
         sdk = FakeSDK([
-            talk("This month let's chat about fibre. What's a usual breakfast for you?", asking="fibre_now"),
+            # she asks first and waits (see test_topic_permission.py)
+            talk("Hi! Mind if I ask a couple of quick things about fibre this month?", asking="topic_permission"),
+            talk("Great. What's a usual breakfast for you?", asking="fibre_now",
+                 answered=[{"id": "topic_permission", "value": "yes"}]),
             talk("Oats are great. Do you eat beans or lentils most weeks?",
                  answered=[{"id": "fibre_now", "value": "toast and coffee"}], asking="fibre_foods"),
             talk("Love that plan. Talk soon!", answered=[{"id": "fibre_foods", "value": "rarely"},
@@ -159,6 +162,7 @@ class WorkflowTests(unittest.TestCase):
         sent = [c for c in sdk.calls if "How this conversation works" in c["system"]][-1]["contents"]
         self.assertIn("monthly follow-up", sent)
         self.assertIn("Fibre", sent)
+        service.handle_message("maria", "sure")
         service.handle_message("maria", "toast and coffee usually")
         record = service.handle_message("maria", "not really, but I could try oats")
         self.assertEqual(record["follow_up"]["done"][0]["id"], "fibre")

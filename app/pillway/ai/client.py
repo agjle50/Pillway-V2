@@ -126,7 +126,7 @@ class AIClient:
                 "max_output_tokens": max_tokens, "thinking_level": thinking, "timeout_seconds": timeout,
                 "temperature": temperature}
 
-    def complete(self, job, system_text, user_text, schema, profile=None):
+    def complete(self, job, system_text, user_text, schema, profile=None, on_reply=None):
         """Ask the AI and return (clean_json, status). status is "ok" or "unavailable"."""
         if not self.available:
             return None, UNAVAILABLE
@@ -140,7 +140,7 @@ class AIClient:
         for attempt in range(self.settings.ai.retries + 1):
             started = time.monotonic()
             try:
-                data = parse(self._send(request), schema)
+                data = parse(self._send(request, on_reply), schema)
                 self._log_timing(job, started, "ok")
                 return data, OK
             except InvalidAIOutput as problem:  # retry once with a firm reminder
@@ -178,10 +178,13 @@ class AIClient:
             raise ValueError("the AI answered, but not in the JSON format Sarah needs (check json_mode in settings.toml)")
         return text
 
-    def _send(self, request):
+    def _send(self, request, on_reply=None):
         config = {"system_instruction": request["system"], "max_output_tokens": request["max_output_tokens"],
                   "response_mime_type": "application/json",
                   "thinking_config": {"thinking_level": request["thinking_level"]}}
+        if on_reply and getattr(self._sdk, "streams_reply", False) and \
+                getattr(self.settings.ai, "stream_call_replies", True):
+            config["on_reply"] = on_reply     # her words, the moment they are written (calls only)
         if request.get("temperature") is not None:
             config["temperature"] = request["temperature"]
         if request.get("timeout_seconds"):

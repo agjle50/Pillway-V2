@@ -43,11 +43,23 @@ ERRORS = {
 }
 
 
+_CONTEXT = {}
+
+
 def _ssl_context():
     """Use certifi's certificates when available (python.org Python on Mac often lacks them).
 
     If SSL_CERT_FILE is set (company networks, proxies), Python's normal lookup honours it instead.
+    Made once and reused (it was rebuilt, reading the certificate file, for every request).
     """
+    import os
+    key = os.environ.get("SSL_CERT_FILE", "")
+    if key not in _CONTEXT:
+        _CONTEXT[key] = _new_ssl_context()
+    return _CONTEXT[key]
+
+
+def _new_ssl_context():
     import os
     if os.environ.get("SSL_CERT_FILE"):
         return ssl.create_default_context()
@@ -105,6 +117,47 @@ def for_reasoning_model(body):
     return body
 
 
+_REPLY = re.compile(r'"reply"\s*:\s*"((?:[^"\\]|\\.)*)"')
+
+
+def reply_so_far(partial):
+    """Sarah's words from a half-received JSON answer, once they are complete (else None)."""
+    found = _REPLY.search(partial)
+    if not found:
+        return None
+    try:
+        return json.loads('"' + found.group(1) + '"')
+    except ValueError:
+        return None
+
+
+def read_stream(lines, on_reply):
+    """Read a streamed answer ("data: {...}" lines). Hands her words to on_reply as soon as they are
+    complete, and returns the answer in the usual (not streamed) shape, so nothing else changes."""
+    content, finish, told = [], None, False
+    for raw in lines:
+        line = raw.strip()
+        if not line.startswith(b"data:"):
+            continue
+        line = line[5:].strip()
+        if line == b"[DONE]":
+            break
+        for choice in json.loads(line.decode("utf-8")).get("choices") or []:
+            piece = (choice.get("delta") or {}).get("content")
+            if piece:
+                content.append(piece)
+                if not told:
+                    words = reply_so_far("".join(content))
+                    if words is not None:
+                        told = True
+                        try:
+                            on_reply(words)
+                        except Exception:          # the listener must never break the reply itself
+                            pass
+            finish = choice.get("finish_reason") or finish
+    return {"choices": [{"message": {"content": "".join(content)}, "finish_reason": finish}]}
+
+
 def read_reply(data):
     """The answer text from DeepSeek's response JSON. Raises ValueError if there's nothing usable."""
     choice = (data.get("choices") or [{}])[0]
@@ -118,6 +171,7 @@ def read_reply(data):
 
 
 class DeepSeekClient:
+    streams_reply = True      # can hand Sarah's words over early (see read_stream)
     """Drop-in for the old Gemini SDK object: client.models.generate_content(model, contents, config).
 
     Works with ANY service that speaks the OpenAI chat-completions format (OpenAI, Groq, Mistral,
@@ -133,6 +187,7 @@ class DeepSeekClient:
         self.models = SimpleNamespace(generate_content=self.generate_content)
 
     def generate_content(self, model, contents, config):
+        on_reply = config.get("on_reply")
         system = config.get("system_instruction") or ""
         thinking = (config.get("thinking_config") or {}).get("thinking_level", "off")
         timeout = ((config.get("http_options") or {}).get("timeout") or self.timeout * 1000) / 1000
@@ -144,6 +199,8 @@ class DeepSeekClient:
         if not self.deepseek_thinking and REASONING_MODEL.search(model):
             body = for_reasoning_model(body)
         try:
+            if on_reply and json_mode:
+                return SimpleNamespace(text=read_reply(self.post(dict(body, stream=True), timeout, on_reply)))
             return SimpleNamespace(text=read_reply(self.post(body, timeout)))
         except RuntimeError as error:
             # Some services reject max_tokens or a custom temperature (OpenAI's newer models say
@@ -154,12 +211,28 @@ class DeepSeekClient:
                 raise
             return SimpleNamespace(text=read_reply(self.post(for_reasoning_model(body), timeout)))
 
-    def post(self, body, timeout):
-        request = urllib.request.Request(
-            self.base_url + ENDPOINT, data=json.dumps(body).encode("utf-8"), method="POST",
-            headers={"Content-Type": "application/json", "Accept": "application/json",
-                     **({"Authorization": f"Bearer {self._key}"} if self._key else {})})
+    def post(self, body, timeout, on_reply=None):
+        from .. import net
+        url, data = self.base_url + ENDPOINT, json.dumps(body).encode("utf-8")
+        headers = {"Content-Type": "application/json", "Accept": "application/json",
+                   **({"Authorization": f"Bearer {self._key}"} if self._key else {})}
+        request = urllib.request.Request(url, data=data, method="POST", headers=headers)
         try:
+            if body.get("stream"):
+                if net.enabled(url):
+                    conn, response = net.open_post(url, data, headers, timeout)
+                    try:
+                        answer = read_stream(response, on_reply)
+                        response.read()               # the stream's end, so the connection can be reused
+                    except BaseException:
+                        conn.close()
+                        raise
+                    net.release(conn, response)
+                    return answer
+                with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as response:
+                    return read_stream(response, on_reply)
+            if net.enabled(url):          # a kept-open connection: no new handshake for every reply
+                return net.post_json(url, data, headers, timeout)
             with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:

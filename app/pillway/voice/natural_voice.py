@@ -213,7 +213,17 @@ def chunks_for(text, lang="en"):
     ("I've shared this with your pharmacist...") are their own paragraph, so the AI's part can be
     voiced in advance (prewarm) while the safety checks finish, and still match exactly.
     """
-    pieces = []
+    return _voice_plan(text, lang)[0]
+
+
+def paragraph_starts(text, lang="en"):
+    """Where each new paragraph begins (letter positions, the first paragraph not counted) in what
+    Sarah says, " ".join(chunks_for(text)): the spots where she should take a breath."""
+    return _voice_plan(text, lang)[1]
+
+
+def _voice_plan(text, lang):
+    pieces, starts = [], []
     for paragraph in re.split(r"\n\s*\n", text or ""):
         spoken = speech_text(paragraph, lang)
         if not spoken:
@@ -221,8 +231,10 @@ def chunks_for(text, lang="en"):
         if pieces and len(pieces[-1]) < 25:          # a tiny paragraph joins the next one
             pieces[-1] = f"{pieces[-1]} {spoken}"
         else:
+            if pieces:
+                starts.append(len(" ".join(pieces)) + 1)
             pieces.extend(sentences(spoken))
-    return pieces
+    return pieces, starts
 
 
 def prewarm(text, lang="en"):

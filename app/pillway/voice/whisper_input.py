@@ -505,6 +505,12 @@ class Segmenter:
         self.speaking, self.quiet_blocks, self.loud_blocks, self.buffer, self.history = False, 0, 0, [], []
 
 
+def whisper_workers(model):
+    """1 for Whisper on this PC (jobs share the CPU); Cloudflare's model says how many at once.
+    BUG FIX (8 s wait): the final words queued behind an early guess that was already out of date."""
+    return max(1, int(getattr(model, "parallel_requests", 1) or 1))
+
+
 def run(listener, model=None, quick_model=None, live=None):
     """Listen until listener.stop_event is set; post events to listener.events.
     model / quick_model: the final and live-words models (default: Whisper on this PC; Cloudflare
@@ -531,8 +537,9 @@ def run(listener, model=None, quick_model=None, live=None):
                           getattr(call, "speech_detection_sensitivity", 1.0),
                           getattr(call, "min_speech_seconds", 0.2),
                           getattr(call, "max_sentence_seconds", MAX_UTTERANCE))
-    # one Whisper job at a time (they share the CPU); early guesses and full sentences queue here
-    whisper = ThreadPoolExecutor(max_workers=1)
+    # one Whisper job at a time on this PC (they share the CPU); early guesses and full sentences
+    # queue here. Cloudflare only waits on the network, so its jobs run side by side.
+    whisper = ThreadPoolExecutor(max_workers=whisper_workers(model))
     # what the call screen needs to know to treat everything said in one turn as ONE message:
     # "speaking" = the patient is talking right now; "pending" = their words still being written down.
     # BUG FIX: a pause mid-sentence ("Okay... I've been feeling well") used to send "Okay." on its own;

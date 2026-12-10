@@ -74,6 +74,7 @@ class CloudflareModelTests(unittest.TestCase):
     def setUp(self):
         self.settings = use_temp_settings()
         self.settings.cloudflare_api_token, self.settings.cloudflare_account_id = FAKE_TOKEN, FAKE_ACCOUNT
+        self.settings.call.cloudflare_model = "@cf/openai/whisper-large-v3-turbo"   # Whisper's JSON request
         self.sent = []
 
     def model(self, reply, fallback=None):

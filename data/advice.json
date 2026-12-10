@@ -220,6 +220,10 @@
     "en": "Thank you, I've noted that for your pharmacist.",
     "fr": "Merci, je l'ai noté pour votre pharmacien."
   },
+  "care_plan_coming": {
+    "en": "Oh, and a draft of your care plan will show up in your Care plan tab in a little while, with a few daily tasks in Tasks. Your pharmacist checks it first.",
+    "fr": "Ah, et une ébauche de votre plan de soins apparaîtra dans l'onglet Plan de soins d'ici peu, avec quelques tâches quotidiennes dans Tâches. Votre pharmacien la vérifie d'abord."
+  },
   "care_plan_ready": {
     "en": "Thank you, {first_name}. Your care plan draft is ready in the Care plan tab. Your pharmacist will check it first, including the targets I suggested. I've also added a few daily tasks in Tasks; you can turn any of them off. You can keep asking me questions here any time.",
     "fr": "Merci, {first_name}. L'ébauche de votre plan de soins est prête dans l'onglet Plan de soins. Votre pharmacien va d'abord la vérifier, y compris les cibles que j'ai suggérées. J'ai aussi ajouté quelques tâches quotidiennes dans Tâches; vous pouvez désactiver celles que vous voulez. Vous pouvez continuer à me poser des questions ici en tout temps."
@@ -301,6 +305,10 @@
   "emergency": {
     "en": "This could be an emergency. Please call 911 now, or have someone take you to the nearest emergency department. Don't wait for a reply from us.",
     "fr": "Ceci pourrait être une urgence. Composez le 911 maintenant, ou demandez à quelqu'un de vous conduire à l'urgence la plus proche. N'attendez pas notre réponse."
+  },
+  "after_topic_no": {
+    "en": "No problem at all! Anything else I can help you with today, or anything on your mind?",
+    "fr": "Aucun problème! Est-ce que je peux vous aider avec autre chose aujourd'hui, ou quelque chose vous préoccupe?"
   },
   "symptom_followup_ask": {
     "en": "Oh, sorry to hear that. How bad is it, like from 1 to 10? And is it getting better or worse?",
