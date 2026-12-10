@@ -123,9 +123,9 @@ if __name__ == "__main__":
 class AskedSomethingElseTests(unittest.TestCase):
     """Owner, Dec 10: "asking other questions makes Sarah go to the questionnaire". She asked "is now a
     good time for the check-in?", the patient asked about ibuprofen, food, walking, refills, and every
-    answer ended with "still happy to do that quick check-in whenever you're ready". A question about
-    something else now means "not now": she helps with it and leaves the check-in alone for the rest
-    of that conversation (they can still ask for it)."""
+    answer ended with "still happy to do that quick check-in". The AI now reports ready "later" when
+    they bring up something else (no word list in code): she helps with it and leaves the check-in
+    alone for the rest of that conversation (they can still ask for it)."""
 
     def setUp(self):
         self.sdk = FakeSDK([])
@@ -135,23 +135,32 @@ class AskedSomethingElseTests(unittest.TestCase):
         self.sdk.conversation.append(talk(reply, **extra))
         return self.service.handle_message("maria", patient)
 
-    def test_a_question_about_something_else_drops_the_offer_before_she_answers(self):
+    def test_the_ai_is_told_a_new_subject_means_later(self):
         self.say("Can I take ibuprofen with my metformin?", "Good one for your pharmacist.")
-        sent = last_sent(self.sdk)
-        self.assertNotIn("whether now is a good time", sent)        # she isn't told to offer it again
-        self.assertIn('"remaining": []', sent)
-        self.assertEqual(convo(self.service)["check_in_declined"].get("reason"), "subject")
+        self.assertIn("report ready with the value later", last_sent(self.sdk))
 
-    def test_it_stays_dropped_for_the_next_questions(self):
-        self.say("Can I take ibuprofen with my metformin?", "Good one for your pharmacist.")
+    def test_later_stops_the_offer_for_this_conversation(self):
+        self.say("Can I take ibuprofen with my metformin?", "Good one for your pharmacist.",
+                 answered=[{"id": "ready", "value": "later"}])
+        self.assertEqual(convo(self.service)["check_in_declined"].get("reason"), "later")
         self.say("Is it okay to walk after dinner?", "Yes, it helps your sugar.")
-        self.assertNotIn("whether now is a good time", last_sent(self.sdk))
+        sent = last_sent(self.sdk)
+        self.assertNotIn("whether now is a good time", sent)
+        self.assertIn('"remaining": []', sent)
 
-    def test_a_yes_with_a_question_is_still_a_yes(self):
-        self.say("Yes, but first: can I take ibuprofen?", "Sure, quick answer first.")
+    def test_later_is_not_a_no_for_the_next_conversation(self):
+        self.say("Can I take ibuprofen?", "Good one for your pharmacist.", answered=[{"id": "ready", "value": "later"}])
+        self.service.store.update("maria", lambda r: r["conversation"]["check_in_declined"].update(conversation="an-older-one"))
+        self.assertFalse(self.service._check_in_declined(self.service.store.load("maria")))
+
+    def test_the_offer_is_made_once_even_if_the_ai_reports_nothing(self):
+        self.say("What foods are good for blood pressure?", "Less salt, more veggies.")
+        self.assertEqual(convo(self.service)["check_in_declined"].get("reason"), "later")
+
+    def test_a_hello_keeps_the_offer(self):
+        self.say("hey", "Hey Maria!", small_talk=True)
         self.assertFalse(convo(self.service).get("check_in_declined"))
 
-    def test_a_question_about_the_check_in_keeps_it(self):
-        self.say("How long does the check-in take?", "About 5 minutes.")
-        self.assertFalse(convo(self.service).get("check_in_declined"))
-        self.assertIn("whether now is a good time", last_sent(self.sdk))
+    def test_the_offer_sentence_is_not_handed_to_the_ai_again(self):
+        self.say("hey", "Hey Maria!", small_talk=True)
+        self.assertNotIn('"example_question": "Hope your day', last_sent(self.sdk))
