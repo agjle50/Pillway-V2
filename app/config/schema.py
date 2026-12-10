@@ -26,6 +26,7 @@ SCHEMA = {
         "stream_call_replies": (True, bool, None),
         "chat_model": ("deepseek-flash", str, None),
         "reply_repeat_similarity": (0.85, float, (0.5, 1.0)),
+        "question_repeat_similarity": (0.8, float, (0.5, 1.0)),
         "one_question_per_reply": (True, bool, None),
         "flag_model": ("deepseek-flash", str, None),
         "care_plan_model": ("deepseek-v4-pro", str, None),

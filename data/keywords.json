@@ -129,9 +129,18 @@
     "_about": "regex: the patient has nothing more to add at the end of the check-in (then the care plan is drafted).",
     "regex": "that'?s (?:all|everything|it)|nothing else|no(?:pe)?,? (?:thanks|thank you)|i'?m good|c'est tout|rien d'autre"
   },
-  "how_often": {"_about": "regex: how often, in a care plan goal or target ('3 days a week', 'every day', 'daily'). Keeps the sugar-check target in step with the goal (bug 12).", "regex": "\\b(?:\\d+|one|two|three|four|five|six|seven) days?(?: (?:a|per|each|every) week)?\\b|\\bevery ?day\\b|\\bdaily\\b"},
-  "sugar_check_goal": {"_about": "regex: a care plan goal about checking blood sugar.", "regex": "\\b(?:check|test|measure)\\w*\\b.{0,40}\\b(?:sugar|glucose)\\b|\\b(?:sugar|glucose) (?:check|test|reading)"},
-  "not_an_answer_value": {"_about": "regex: the AI's own summary of an 'answer' says it isn't one (e.g. 'not answered yet, talked about sleep instead'), so it is not saved and the question stays open.", "regex": "\\b(?:not (?:yet )?answered|(?:no|without) (?:\\w+ ){0,2}answer|did ?n[o']?t (?:really )?answer|has ?n[o']?t answered|unanswered|talked about .{0,60}instead|(?:pas|toujours pas) (?:encore )?répondu|n[’']a pas répondu|pas de réponse|sans réponse|a parlé d.{0,60}(?:à la place|plutôt))"},
+  "how_often": {
+    "_about": "regex: how often, in a care plan goal or target ('3 days a week', 'every day', 'daily'). Keeps the sugar-check target in step with the goal (bug 12).",
+    "regex": "\\b(?:\\d+|one|two|three|four|five|six|seven) days?(?: (?:a|per|each|every) week)?\\b|\\bevery ?day\\b|\\bdaily\\b"
+  },
+  "sugar_check_goal": {
+    "_about": "regex: a care plan goal about checking blood sugar.",
+    "regex": "\\b(?:check|test|measure)\\w*\\b.{0,40}\\b(?:sugar|glucose)\\b|\\b(?:sugar|glucose) (?:check|test|reading)"
+  },
+  "not_an_answer_value": {
+    "_about": "regex: the AI's own summary of an 'answer' says it isn't one (e.g. 'not answered yet, talked about sleep instead'), so it is not saved and the question stays open.",
+    "regex": "\\b(?:not (?:yet )?answered|(?:no|without) (?:\\w+ ){0,2}answer|did ?n[o']?t (?:really )?answer|has ?n[o']?t answered|unanswered|talked about .{0,60}instead|(?:pas|toujours pas) (?:encore )?répondu|n[’']a pas répondu|pas de réponse|sans réponse|a parlé d.{0,60}(?:à la place|plutôt))"
+  },
   "severity_asked": {
     "_about": "regex: Sarah already asked how bad a symptom is (so the app doesn't ask again).",
     "regex": "1 (?:to|and|à|et) 10|how bad|how severe|how strong|à quel point|sur 10|out of 10"
@@ -157,5 +166,17 @@
     "barriers": "hard|harder|hardest|get in the way|difficult|tough|stop you|barrier|difficile|empêche|obstacle",
     "concerns": "worr|concern|on your mind|bother|inquiet|préoccup|tracasse",
     "goal": "goal|work on|aim|focus on|objectif|travailler sur"
+  },
+  "asks_for_french": {
+    "_about": "regex: the patient asks to carry on in French. The app switches the patient's language (same as the language button).",
+    "regex": "(?:(?:can|could|may|shall)\\s+(?:we|i|you)|let'?s|want to|wanna|like to|prefer to|i'?d rather)\\s+(?:\\w+\\s+){0,3}?(?:continue|talk|speak|chat|do (?:this|it)|go on|carry on|switch|keep going|write|text)\\s+(?:\\w+\\s+){0,2}?(?:in\\s+)?(?:french|fran[cç]ais)|(?:switch|change)\\s+(?:back\\s+)?(?:it\\s+)?to\\s+(?:french|fran[cç]ais)|\\bin french,?\\s+please|\\ben fran[cç]ais,?\\s+(?:s'il (?:vous|te) pla[iî]t|svp|please|stp)|parl(?:ons|er|ez|e)\\s+(?:en\\s+)?fran[cç]ais|pr[ée]f[èe]re(?:rais)?\\s+(?:parler\\s+)?(?:en\\s+|le\\s+)?fran[cç]ais|continu(?:er|ons|ez)\\s+en\\s+fran[cç]ais"
+  },
+  "asks_for_english": {
+    "_about": "regex: the patient asks to carry on in English. The app switches the patient's language back.",
+    "regex": "(?:(?:can|could|may|shall)\\s+(?:we|i|you)|let'?s|want to|wanna|like to|prefer to|i'?d rather)\\s+(?:\\w+\\s+){0,3}?(?:continue|talk|speak|chat|do (?:this|it)|go on|carry on|switch|keep going|write|text)\\s+(?:\\w+\\s+){0,2}?(?:in\\s+)?english|(?:switch|change)\\s+(?:back\\s+)?(?:it\\s+)?to\\s+english|\\bin english,?\\s+please|\\ben anglais,?\\s+(?:s'il (?:vous|te) pla[iî]t|svp|stp)|parl(?:ons|er|ez|e)\\s+(?:en\\s+)?anglais|pr[ée]f[èe]re(?:rais)?\\s+(?:parler\\s+)?(?:en\\s+|l')?anglais|continu(?:er|ons|ez)\\s+en\\s+anglais"
+  },
+  "anything_else_question": {
+    "_about": "regex: Sarah asks if there's anything else (asked once; the app drops it when she asked it in her last 4 replies).",
+    "regex": "\\banything else\\b|\\banything (?:on your mind|you(?:'d)? (?:want|like) to (?:talk|chat|ask))|autre chose|quelque chose d'autre"
   }
 }

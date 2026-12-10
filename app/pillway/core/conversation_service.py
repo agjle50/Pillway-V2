@@ -662,8 +662,23 @@ class ConversationService:
             if get_settings().dev.dev_mode:
                 print(f"[timing] reply for {patient_id} in {self.timings[-1]}s")
 
+    @staticmethod
+    def asked_for_language(text):
+        """"fr" / "en" when the patient asks to carry on in that language, else None."""
+        low = (text or "").lower().replace("\u2019", "'")
+        for lang, key in (("fr", "asks_for_french"), ("en", "asks_for_english")):
+            if keyword_pattern(key).search(low):
+                return lang
+        return None
+
     def _handle(self, patient_id, text, channel, on_update, started):
         record = self.store.load(patient_id)
+        wanted = self.asked_for_language(text)
+        if wanted and wanted != record.get("language"):
+            # BUG FIX (audit C5): "Can I continue in French?" got "I can only keep going in English
+            # here". It switches the language (like the language button); this reply is in French.
+            record = self.set_language(patient_id, wanted)
+            debug_log.log("chat", "the patient asked to switch language", lang=wanted)
         layer1 = check_message(text, extra_words=record.get("custom_flag_words", []))
         # emergency (call 911) | flag_now | follow_up (ask how bad first) | None. See core/flag_policy.py
         policy = flag_policy.classify(layer1, text)
@@ -1070,6 +1085,41 @@ class ConversationService:
         return None
 
     @staticmethod
+    def _drop_repeated_question(record, reply):
+        """BUG FIX (audit C1, C2): "Anything else on your mind?" ended every reply (4 times in a row),
+        and "any beans, lentils, oats?" was asked twice in a row. The question her reply ends on is
+        dropped when she asked (nearly) the same one in her last 2 replies, or any "anything else?"
+        in her last 4. Never leaves the reply empty."""
+        from difflib import SequenceMatcher
+        limit = float(getattr(get_settings().ai, "question_repeat_similarity", 0.8))
+        if limit >= 1 or not reply or not reply.rstrip().endswith("?"):
+            return reply
+        parts = re.split(r"(?<=[.!?])\s+", reply.rstrip())
+        question, before = parts[-1], " ".join(parts[:-1]).strip()
+        if not before:
+            return reply
+
+        def plain(text):
+            return re.sub(r"\W+", " ", text.lower()).strip()
+
+        def questions(text):
+            return [q for q in re.split(r"(?<=[.!?])\s+", str(text)) if q.rstrip().endswith("?")]
+        earlier = [m for m in record["messages"] if m["role"] == "sarah" and not m.get("unsaid")]
+        anything_else = keyword_pattern("anything_else_question")
+        repeated = anything_else.search(question) and any(
+            anything_else.search(q) for m in earlier[-4:] for q in questions(m["text"]))
+        patient = [m["text"] for m in record["messages"] if m["role"] == "patient"][-1:]
+        asked_again = bool(patient) and parse.is_non_answer(patient[0])   # "sorry?": asking again is right
+        repeated = repeated or (not asked_again and any(
+            SequenceMatcher(None, plain(question), plain(q)).ratio() >= limit
+            for m in earlier[-2:] for q in questions(m["text"])))
+        if not repeated:
+            return reply
+        debug_log.log("ai", "dropped a question she just asked", question=debug_log.snippet(question))
+        cut = reply.rstrip()[:len(reply.rstrip()) - len(question)].rstrip()
+        return cut or reply
+
+    @staticmethod
     def _conversation_ids(record):
         """This conversation's session ids: the current one and those it carries on from (a quick
         switch between chat and call is the same conversation)."""
@@ -1392,7 +1442,7 @@ class ConversationService:
             if not remaining and convo["stage"] == "wrap_up":
                 convo["wrap_up_asked"] = True     # Sarah has now asked "anything else?"
 
-            reply = talk["reply"]
+            reply = self._drop_repeated_question(record, talk["reply"])
             if talk.get("medication_question"):
                 record["pharmacist_requests"].append({"id": new_id("req"), "time": now_iso(), "status": "open",
                                                       "reason": "Medication question: " + heard[:140]})

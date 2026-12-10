@@ -62,6 +62,13 @@ class LiveSyncMixin:
                 self._background_done = False
                 first = self._last_stamp is None
                 self._last_stamp = stamp
+                if self.role == "patient" and not first and getattr(self, "patient_id", None):
+                    # the patient asked Sarah to switch language (audit C5): the whole window follows,
+                    # the same as pressing the language button (call voice, chat translation)
+                    stored = self.store.load(self.patient_id).get("language", self.lang)
+                    if stored != self.lang and hasattr(self, "set_language"):
+                        self.set_language(stored)
+                        return
                 if not first and not self._user_is_typing_elsewhere():
                     self.render()
         finally:

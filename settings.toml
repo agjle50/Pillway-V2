@@ -87,6 +87,10 @@ chat_model = "deepseek-flash"        # Sarah's replies to the patient
 # asked once more and shown what she already said. A person never repeats themselves exactly.
 # 1.0 = off.
 reply_repeat_similarity = 0.85
+# The question at the end of her reply is dropped when it is nearly the same as a question she asked
+# in her last 2 replies (0.8 = 80% the same), and "anything else on your mind?" is asked only once in
+# her last 4 replies. A reply is never left empty. 1.0 = off.
+question_repeat_similarity = 0.8
 # true = if a reply asks two questions in separate paragraphs, only the first is kept (the patient
 # can only answer one; the other comes next turn).
 one_question_per_reply = true

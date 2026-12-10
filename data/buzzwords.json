@@ -371,7 +371,34 @@
         "always tired",
         "weak"
       ],
-      "ask_next": "Since when have you felt this tired? Is it getting worse?"
+      "ask_next": "Since when have you felt this tired? Is it getting worse?",
+      "unless_any": [
+        "after work",
+        "from work",
+        "at work",
+        "work long",
+        "long shift",
+        "long shifts",
+        "my shift",
+        "shifts",
+        "long day",
+        "busy day",
+        "busy week",
+        "get home",
+        "the kids",
+        "kids were",
+        "didn't sleep",
+        "did not sleep",
+        "bad night",
+        "slept badly",
+        "up all night",
+        "late night",
+        "after the gym",
+        "workout",
+        "après le travail",
+        "longue journée",
+        "pas dormi"
+      ]
     },
     {
       "topic": "vision changes",
@@ -861,5 +888,6 @@
       "severe dehydration",
       "stomach pain"
     ]
-  }
+  },
+  "_about_unless": "A rule with unless_any doesn't count in a sentence that also has one of those words (e.g. tiredness with an everyday reason like long shifts). The AI safety check still looks at the message."
 }
