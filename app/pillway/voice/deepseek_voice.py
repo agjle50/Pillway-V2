@@ -92,23 +92,36 @@ class VoiceStream:
         url = getattr(settings.call, "deepseek_voice_url", "") or TTS_URL
         request = urllib.request.Request(url, data=body, method="POST", headers={
             "Content-Type": "application/json", "Authorization": f"Bearer {settings.api_key}"})
+        timeout = getattr(settings.call, "deepseek_voice_timeout_seconds", 15)
         try:
-            with urllib.request.urlopen(request, timeout=getattr(settings.call, "deepseek_voice_timeout_seconds", 15),
-                                        context=_ssl_context()) as response:
-                while True:
-                    piece = response.read1(9600) if hasattr(response, "read1") else response.read(9600)
-                    if not piece:
-                        break
-                    with self.changed:
-                        if self.first_audio_after is None:
-                            self.first_audio_after = time.monotonic() - self.started
-                        self.audio.extend(piece)
-                        self.changed.notify_all()
+            from .. import net
+            if net.enabled(url):            # a kept-open connection: no new handshake (~0.3 s) each time
+                conn, response = net.open_post(url, body, dict(request.header_items()), timeout)
+                try:
+                    self._read(response)
+                except BaseException:
+                    conn.close()
+                    raise
+                net.release(conn, response)
+            else:
+                with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as response:
+                    self._read(response)
         except Exception as error:   # wrong key, no balance, busy, network...
             self.error = error
         finally:
             with self.changed:
                 self.done.set()
+                self.changed.notify_all()
+
+    def _read(self, response):
+        while True:
+            piece = response.read1(9600) if hasattr(response, "read1") else response.read(9600)
+            if not piece:
+                break
+            with self.changed:
+                if self.first_audio_after is None:
+                    self.first_audio_after = time.monotonic() - self.started
+                self.audio.extend(piece)
                 self.changed.notify_all()
 
     def wait_for(self, size, timeout):

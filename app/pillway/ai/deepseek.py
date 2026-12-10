@@ -43,11 +43,23 @@ ERRORS = {
 }
 
 
+_CONTEXT = {}
+
+
 def _ssl_context():
     """Use certifi's certificates when available (python.org Python on Mac often lacks them).
 
     If SSL_CERT_FILE is set (company networks, proxies), Python's normal lookup honours it instead.
+    Made once and reused (it was rebuilt, reading the certificate file, for every request).
     """
+    import os
+    key = os.environ.get("SSL_CERT_FILE", "")
+    if key not in _CONTEXT:
+        _CONTEXT[key] = _new_ssl_context()
+    return _CONTEXT[key]
+
+
+def _new_ssl_context():
     import os
     if os.environ.get("SSL_CERT_FILE"):
         return ssl.create_default_context()
@@ -155,11 +167,14 @@ class DeepSeekClient:
             return SimpleNamespace(text=read_reply(self.post(for_reasoning_model(body), timeout)))
 
     def post(self, body, timeout):
-        request = urllib.request.Request(
-            self.base_url + ENDPOINT, data=json.dumps(body).encode("utf-8"), method="POST",
-            headers={"Content-Type": "application/json", "Accept": "application/json",
-                     **({"Authorization": f"Bearer {self._key}"} if self._key else {})})
+        from .. import net
+        url, data = self.base_url + ENDPOINT, json.dumps(body).encode("utf-8")
+        headers = {"Content-Type": "application/json", "Accept": "application/json",
+                   **({"Authorization": f"Bearer {self._key}"} if self._key else {})}
+        request = urllib.request.Request(url, data=data, method="POST", headers=headers)
         try:
+            if net.enabled(url):          # a kept-open connection: no new handshake for every reply
+                return net.post_json(url, data, headers, timeout)
             with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:

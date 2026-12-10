@@ -44,3 +44,6 @@ Code lives in `app/` (`app/pillway/...`), tests in `app/tests/` (`cd app && pyth
 - Reverted on purpose (PR #17 -> #18): kept-alive connections, streamed AI replies into the voice,
   early-guess fix, and a "ready step swallows the patient's news" fix (commit f3397b5). They are
   still in git history if the owner wants any back.
+- Dec 10: kept-open connections are back, rewritten small (`app/pillway/net.py`, [ai]
+  keep_connections_open): the AI and her voice reuse one connection and open it as a call starts.
+  Live call: words-to-voice 2.9-3.3 s -> 2.4-2.8 s (voice start 1.5 s -> 1.2 s).

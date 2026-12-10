@@ -59,6 +59,10 @@ provider = "deepseek"
 base_url = ""
 # Ask the AI to answer in strict JSON. Keep true; set false only if your service rejects "response_format".
 json_mode = true
+# true = keep the connection to the AI and Sarah's voice open between replies, and open it as a
+# call starts (saves ~0.3 s for her reply and ~0.3 s before her voice, every turn). Not used
+# behind a proxy. false = a new connection for every request, like before.
+keep_connections_open = true
 # Folder with Sarah's instructions (plain text, editable: see ai_instructions/README.md).
 instructions_folder = "ai_instructions"
 # The words the app uses to hear and understand the patient: Whisper's hint words, noise to ignore,

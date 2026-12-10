@@ -22,6 +22,7 @@ SCHEMA = {
         "provider": ("deepseek", str, ["deepseek", "openai_compatible", "gemini"]),
         "base_url": ("", str, None),
         "json_mode": (True, bool, None),
+        "keep_connections_open": (True, bool, None),
         "chat_model": ("deepseek-flash", str, None),
         "reply_repeat_similarity": (0.85, float, (0.5, 1.0)),
         "one_question_per_reply": (True, bool, None),
