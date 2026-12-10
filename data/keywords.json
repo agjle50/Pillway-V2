@@ -138,7 +138,7 @@
   },
   "pharmacist_promise": {
     "_about": "regex: Sarah told the patient their pharmacist will check. The app then makes sure the pharmacist really gets a request.",
-    "regex": "(?:let|told|tell)\\s+your pharmacist|pharmacist (?:know|will (?:check|follow|look|call|contact))|(?:sent|shared|passed) (?:it|this|that|your question) (?:on )?(?:to|with) your pharmacist|votre pharmacien (?:va|sera)|transmis"
+    "regex": "(?:let|told|tell)\\s+your pharmacist|pharmacist (?:know|will (?:want to |need to |probably )?(?:check|follow|look|see|go over|call|contact)|'ll (?:want to )?(?:check|look|see))|(?:sent|shared|passed) (?:it|this|that|your question) (?:on )?(?:to|with) your pharmacist|votre pharmacien (?:va|sera)|transmis"
   },
   "question_words": {
     "_about": "regex per check-in question: words a question about it would contain (EN + FR). Used to check that the question Sarah actually asked matches the topic the AI says it is about.",

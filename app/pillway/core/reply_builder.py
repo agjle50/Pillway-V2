@@ -70,7 +70,7 @@ def build(record, plan, ai_result, flag_decision=None, ask_specifics=False):
     return _join(parts), statements, problems
 
 
-def build_tier1(record, flag_decision, possible_issues=()):
+def build_tier1(record, flag_decision, possible_issues=(), care=None):
     """The urgent reply, said as ONE person: "sent it to your pharmacist", one short question, 911 line.
 
     BUG FIX ("two Sarahs"): it used to glue five blocks together, including the AI's note for the
@@ -82,7 +82,11 @@ def build_tier1(record, flag_decision, possible_issues=()):
     statements = [{"issue": issue["issue"], "reason": issue["reason"],
                    "statement": advice("possible_issue", lang, issue=issue["issue"], reason=issue["reason"])}
                   for issue in list(possible_issues)[:1]]
+    if care == "crisis":     # thoughts of self-harm: 988 and 911, warmly, and nothing else (audit S1)
+        return advice("crisis_support", lang), statements
     parts = [advice("tier1_intro", lang)]
+    if care == "poison":     # too much medicine: the Poison Centre knows what to do (audit S3)
+        parts.append(advice("poison_centre", lang))
     ask = (flag_decision.get("ask_next") or "").strip()
     if flag_decision.get("low_sugar"):
         # BUG FIX: a low sugar only got "check your sugar"; it needs treating right now. And when the

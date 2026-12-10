@@ -313,7 +313,10 @@ class UrgentMessageAnswerTests(unittest.TestCase):
                 convo = record["conversation"]
                 self.assertNotIn("protein_limit", convo["answers"])
                 self.assertFalse(any("limit protein" in r["reason"] for r in record["pharmacist_requests"]))
-                self.assertEqual(convo["stage"], "questions")
+                if demo:
+                    self.assertEqual(convo["stage"], "questions")
+                else:   # audit S4: with the AI, the check-in waits after something urgent; a yes resumes it here
+                    self.assertEqual((convo["stage"], convo.get("ready_resume")), ("ready", "questions"))
                 self.assertEqual(convo["pending_flag_followup"]["resume"]["id"], "protein_limit")   # asked again later
                 self.assertTrue(any(f["tier"] == 1 for f in record["flags"]))                      # still urgent
 
