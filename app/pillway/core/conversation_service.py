@@ -66,6 +66,20 @@ def stop_after_first_question(reply):
     return kept.rstrip()
 
 
+def one_question_only(reply):
+    """BUG FIX: "Do you notice anything after your walks?\n\nNext, easy one. How many drinks a week?"
+    Two questions at once, and the patient can only answer one. The first question stays (the patient
+    comes first); a later paragraph that asks another question is dropped. [ai] one_question_per_reply."""
+    if not getattr(get_settings().ai, "one_question_per_reply", True):
+        return reply
+    paragraphs = re.split(r"\n\s*\n", reply)
+    asking = [n for n, paragraph in enumerate(paragraphs) if "?" in paragraph]
+    if len(asking) < 2:
+        return reply
+    kept = [p for n, p in enumerate(paragraphs) if n not in asking[1:]]
+    return "\n\n".join(kept).strip()
+
+
 def only_a_medication_question(text, layer1, ai_says=False):
     """True when the patient asks about a medicine but mentions no symptom ("Can I take Advil with my
     ramipril?"). BUG FIX: the AI safety check calls that a possible side effect (a non-urgent concern),
@@ -871,6 +885,24 @@ class ConversationService:
                 "already_answered": {qid: a.get("value") for qid, a in convo["answers"].items()}}
 
     @staticmethod
+    def _repeats_herself(record, reply):
+        """One of Sarah's last few replies, if `reply` is nearly the same text (else None)."""
+        if not reply:
+            return None
+        from difflib import SequenceMatcher
+        limit = float(getattr(get_settings().ai, "reply_repeat_similarity", 0.85))
+        if limit >= 1:
+            return None
+
+        def plain(text):
+            return re.sub(r"\W+", " ", text.lower()).strip()
+        new = plain(reply)
+        for earlier in [m["text"] for m in record["messages"] if m["role"] == "sarah"][-4:]:
+            if SequenceMatcher(None, new, plain(earlier)).ratio() >= limit:
+                return earlier
+        return None
+
+    @staticmethod
     def _conversation_ids(record):
         """This conversation's session ids: the current one and those it carries on from (a quick
         switch between chat and call is the same conversation)."""
@@ -973,8 +1005,27 @@ class ConversationService:
             talk_job = pool.submit(self.brain.converse, record, text, channel, self._checklist(record),
                                    self._facts(record))
             talk, status = talk_job.result()
+            repeated = self._repeats_herself(record, (talk or {}).get("reply")) if status == "ok" else None
+            if repeated:
+                # BUG FIX: the same reply twice, word for word. Ask once more, showing what she said.
+                debug_log.log("ai", "reply repeats an earlier one word for word: asking again",
+                              reply=debug_log.snippet(repeated))
+                checklist = self._checklist(record)
+                checklist["you_just_said_this"] = {"earlier_reply": repeated, "instead": "the patient said "
+                                                   "much the same again: don't repeat yourself. Say something "
+                                                   "different and shorter, or move on to another question"}
+                again, again_status = self.brain.converse(record, text, channel, checklist, self._facts(record))
+                if again_status == "ok" and (again or {}).get("reply") and \
+                        not self._repeats_herself(record, again["reply"]):
+                    talk = again
             if status == "ok" and talk and talk.get("asking") == "topic_permission" and talk.get("reply"):
                 talk["reply"] = stop_after_first_question(talk["reply"])    # ask, then WAIT for the answer
+            if status == "ok" and talk and talk.get("reply"):
+                single = one_question_only(talk["reply"])
+                if single != talk["reply"]:
+                    debug_log.log("ai", "two questions in one reply: kept the first",
+                                  dropped=debug_log.snippet(talk["reply"][len(single):].strip()))
+                    talk["reply"] = single
             if status == "ok" and talk and parse.is_medication_question(text):
                 talk["medication_question"] = True   # the pharmacist ALWAYS gets medication questions
             if channel == "call" and self.prepare_voice and status == "ok" and (talk or {}).get("reply"):

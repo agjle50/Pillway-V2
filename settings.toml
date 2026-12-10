@@ -75,6 +75,13 @@ memory_every_n_messages = 3
 #   "deepseek-v4-pro"  stronger and slower, about 4x the price: the care plan
 #   (Gemini names, if provider = "gemini": "gemini-3.8-flash", "gemini-3.5-flash-lite")
 chat_model = "deepseek-flash"        # Sarah's replies to the patient
+# If Sarah's new reply is at least this similar to one of her last 4 (1.0 = word for word), the AI is
+# asked once more and shown what she already said. A person never repeats themselves exactly.
+# 1.0 = off.
+reply_repeat_similarity = 0.85
+# true = if a reply asks two questions in separate paragraphs, only the first is kept (the patient
+# can only answer one; the other comes next turn).
+one_question_per_reply = true
 flag_model = "deepseek-flash"        # layer 2 safety check on every patient message (must be fast)
 care_plan_model = "deepseek-v4-pro"  # writes the care plan (SMART goals, suggested values)
 summary_model = "deepseek-flash"     # recaps for the pharmacist and weekly summaries
