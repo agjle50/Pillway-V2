@@ -23,6 +23,11 @@ Code lives in `app/` (`app/pillway/...`), tests in `app/tests/` (`cd app && pyth
 - Conversation logic: `app/pillway/core/conversation_service.py` (check-in stages, symptom
   follow-ups, chat<->call continuity). Chat UI: `app/pillway/ui/patient/chat.py`.
 
+## Sharing with the team
+- `python app/tools/build_windows_app.py` builds `dist/Pillway/Pillway.exe` and `dist/Pillway-Windows.zip`
+  (PyInstaller; no Python needed on the other PC). Keys are never packed in; settings.toml, data/ and
+  ai_instructions/ sit next to the exe. `config.loader.project_root()` finds them when packaged.
+
 ## Recent history (Dec 2026)
 - Fixed: hello saved as an answer; "picking up right here in the chat" repeated on every reopen;
   "where were we" on calls; instant "Sarah is responding" (now a realistic read + typing delay);
