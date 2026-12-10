@@ -149,45 +149,14 @@ def _piece_pause():
         return PIECE_PAUSE
 
 
-def _split_first():
-    """Voice each paragraph's first sentence as its own piece (so it can start early)?"""
-    try:
-        return bool(getattr(get_settings().call, "voice_first_sentence_early", True))
-    except Exception:
-        return False
-
-
-def _sentence_pause():
-    try:
-        return float(getattr(get_settings().call, "pause_between_sentences_seconds", 0.15))
-    except Exception:
-        return 0.15
-
-
 def prepare(text):
-    """Start voicing `text` now (or return the stream already started for the same text).
-    Returns the first piece's stream (the call start uses it to test that the voice works)."""
+    """Start voicing `text` now (or return the stream already started for the same text)."""
     from .natural_voice import chunks_for
     first = None
-    for chunk in chunks_for(text, "en", _split_first()):
+    for chunk in chunks_for(text, "en"):
         stream = _get(chunk)
         first = first or stream
     return first
-
-
-def prepare_settled(text):
-    """`text` is a reply the AI is still writing: start voicing the pieces of it that can no longer
-    change (its first sentence, as soon as it is written). Returns how many were started just now."""
-    from .natural_voice import settled_chunks
-    if not _split_first():
-        return 0               # one piece per paragraph: nothing is settled until the reply is done
-    started = 0
-    for chunk in settled_chunks(text, "en"):
-        with _lock:
-            known = chunk in _streams and _streams[chunk].error is None
-        _get(chunk)
-        started += 0 if known else 1
-    return started
 
 
 def _get(chunk):
@@ -212,9 +181,8 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
     on_progress(fraction, at): how far through `text` (0..1, by letters) the voice will be at the
     moment `at` (time.monotonic()). Lets the captions show each word exactly as it is heard."""
     import sounddevice
-    from .natural_voice import pieces_for
-    pieces = pieces_for(text, "en", _split_first())
-    chunks = [chunk for chunk, _new_paragraph in pieces]
+    from .natural_voice import chunks_for
+    chunks = chunks_for(text, "en")
     if not chunks:
         return
     streams = [_get(chunk) for chunk in chunks]          # all pieces start fetching at once
@@ -243,9 +211,9 @@ def speak(text, should_stop, on_playing=None, on_progress=None):
         for index, stream in enumerate(streams):          # one output stream
             position = 0
             if index and played_any and not should_stop():
-                # a short breath between pieces, so a new topic doesn't crash straight into the last
-                # one (a new paragraph = a new topic gets the longer breath)
-                silence = int(SAMPLE_RATE * (_piece_pause() if pieces[index][1] else _sentence_pause()))
+                # a short breath between pieces (each piece is a paragraph or a sentence), so a new
+                # topic doesn't crash straight into the last one
+                silence = int(SAMPLE_RATE * _piece_pause())
                 heard_at(silence / SAMPLE_RATE)
                 while silence > 0 and not should_stop():    # in small steps, so a stop is instant
                     step = min(silence, SAMPLE_RATE // 20)
