@@ -642,6 +642,7 @@ class ConversationService:
         """Process one patient message. Blocking (call it from a worker thread)."""
         text = (text or "").strip()
         if not text:
+            self.busy.discard(patient_id)   # BUG FIX (audit B1): the window set busy; nothing will clear it
             return None
         started = time.monotonic()
         self.busy.add(patient_id)

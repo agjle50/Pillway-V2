@@ -112,7 +112,9 @@ class ChatActionsMixin:
     def send_chat_message(self, _event=None, text=None):
         if self.role != "patient":
             raise RuntimeError("Only the patient can send chat messages.")
-        message = text if text is not None else (self.chat_entry.get().strip() if self.chat_entry else "")
+        # BUG FIX (audit B1): a quick reply or voice typing could send "   ", which left "Sarah is
+        # responding" on forever. Every message is trimmed, wherever it comes from.
+        message = (text if text is not None else (self.chat_entry.get() if self.chat_entry else "")).strip()
         if not message or message == self.chat_placeholder or self.patient_id in self.service.busy:
             return
         if self.chat_entry:

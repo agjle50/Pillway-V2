@@ -458,6 +458,17 @@ turn_max_wait_seconds = 8.0
 # true = if you say more before Sarah has started answering, her answer is dropped and she answers
 # everything you said together (instead of two answers back to back, the first one out of date).
 drop_unsaid_replies = true
+# But a sound like "um", "hmm" or "mm-hmm" (data/word_lists.json "call_fillers") never drops her
+# answer: it's you thinking, not you saying more.
+# true = words you say while Sarah is talking (too softly to stop her) are kept, and when she
+# finishes they're sent as your turn. Words that match what she just said are her own voice coming
+# back through the speakers (echo) and are ignored.
+keep_words_said_over_sarah = true
+# How much of what was heard must match her own words to count as echo (0.5 = half the words).
+echo_match_ratio = 0.5
+# Hanging up while your words are still being written down: wait up to this many seconds for them,
+# then send them anyway (Sarah's answer appears in the chat).
+hang_up_grace_seconds = 4.0
 
 # ---- Live words on screen ----
 # true = Sarah's words appear one by one as she says them (with a small fade-in).

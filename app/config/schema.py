@@ -221,6 +221,9 @@ SCHEMA = {
         "echo_settle_seconds": (0.25, float, (0.0, 2.0)),
         "turn_max_wait_seconds": (8.0, float, (1.0, 30.0)),
         "drop_unsaid_replies": (True, bool, None),
+        "keep_words_said_over_sarah": (True, bool, None),
+        "echo_match_ratio": (0.5, float, (0.1, 1.0)),
+        "hang_up_grace_seconds": (4.0, float, (0.0, 15.0)),
         "vosk_model": ("vosk-model-small-en-us-0.15", str, None),
     },
     "check_ins": {
