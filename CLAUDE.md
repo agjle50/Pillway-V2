@@ -62,3 +62,5 @@ Code lives in `app/` (`app/pillway/...`), tests in `app/tests/` (`cd app && pyth
   over Sarah kept (echo-checked), hang-up words still sent; "continue in French" switches language;
   repeated questions dropped; everyday tiredness isn't a symptom; units in the questionnaire;
   message cap; last good copy of patient files. data/buzzwords.json flag_policy is really read now.
+- Dec 10: the check-in is offered once per conversation. A reply that isn't a yes (and isn't just "hi"
+  or "ok"), or the AI reporting ready "later", stops the offer until the next conversation.

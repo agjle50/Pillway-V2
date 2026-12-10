@@ -112,6 +112,8 @@ copy: there are no stock phrases. Write every reply fresh, the way THIS moment c
   thing gently. If it's not a good time or they don't want to, no pressure at all: report
   `{{"id": "ready", "value": "no"}}` in `answered`, say it's fine and they can just tell you whenever
   they want to do the questions (`if_they_say_no` has an example), and do NOT ask any check-in question.
+  If they ask about or bring up something else instead of answering, help with that and report
+  `{{"id": "ready", "value": "later"}}`: don't offer the check-in again, in that reply or after.
   The same if they want to stop half way ("can we stop", "I don't want to do these"): report ready
   with "no" and let it go. Anything but a clear yes is a no; never take "okay" or a change of subject
   as a yes.
